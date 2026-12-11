@@ -1,0 +1,35 @@
+name: iOS baseline
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-baseline.yml'
+      - 'scripts/build-ios-baseline.sh'
+permissions:
+  contents: read
+concurrency:
+  group: ios-baseline-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  baseline:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate script and show toolchain
+        run: |
+          bash -n scripts/build-ios-baseline.sh
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h
+          command -v autoconf automake cmake pkg-config
+      - name: Compile unmodified upstream addon
+        run: bash scripts/build-ios-baseline.sh
+      - name: Disk usage
+        if: always()
+        run: df -h
