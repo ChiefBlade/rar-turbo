@@ -3,7 +3,9 @@
 Experimental performance improvements for Kodi's RAR virtual filesystem, especially stored multi-volume archives on high-latency network connections.
 
 ## Status
-Baseline feasibility only. The experimental iOS build script is committed at `scripts/build-ios-baseline.sh`. It has not yet been run. No RAR algorithm changes or device installation yet.
+Baseline compilation has succeeded twice. Run #3 verified an ARM64 Mach-O iOS dylib (Xcode 16.4, SDK 18.5, minimum iOS 12.0). Run #4 adds retention of the binary, source and license files, and dependency-size measurements. Device compatibility is not yet verified. No RAR algorithm changes yet. See [Actions](https://github.com/ChiefBlade/rar-turbo/actions) for live results.
+
+Next: measure and cache compiled dependencies with exact toolchain/source keys, verify packaging and redistribution requirements, then test the unmodified baseline on a device. Planned first optimized version: 22.0.5.1, subject to version/ABI validation.
 
 ## Baseline
 - Kodi: `d686683a55d50e576dd282f53fb2bf9914931b38` (22 RC2).
