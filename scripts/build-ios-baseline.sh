@@ -16,7 +16,21 @@ printf 'vfs.rar https://github.com/xbmc/vfs.rar %s\n' "$RAR_REV" > "$work/defini
 cd "$work/kodi/tools/depends"
 ./bootstrap
 ./configure --host=aarch64-apple-darwin --with-platform=ios
-make -j"$(getconf _NPROCESSORS_ONLN)"
+# Only skip the dependency build for an exact cache hit produced by this
+# script after a successful full dependency build. Verify all cached files.
+prefix=/Users/Shared/xbmc-depends
+manifest="$prefix/.rar-turbo-depends.sha256"
+if [[ "${DEPENDS_CACHE_HIT:-}" == true && -s "$manifest" ]] &&
+   (cd "$prefix" && shasum -a 256 -c "$manifest" >/dev/null); then
+  echo "Verified dependency cache; skipping full dependency compilation"
+else
+  echo "Dependency cache missing or invalid; running full dependency compilation"
+  rm -f "$manifest"
+  make -j"$(getconf _NPROCESSORS_ONLN)"
+  # Hash regular files under installed native and target prefixes, not tarballs.
+  (cd "$prefix" && find . -type f ! -path './xbmc-tarballs/*' ! -name '.rar-turbo-depends.sha256' -exec shasum -a 256 {} +) > "$manifest"
+  test -s "$manifest"
+fi
 make -C target/binary-addons ADDONS=vfs.rar ADDONS_DEFINITION_DIR="$work/definitions"
 test -f ../../cmake/addons/.success
 grep -Fx vfs.rar ../../cmake/addons/.success
