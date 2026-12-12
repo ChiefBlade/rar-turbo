@@ -52,13 +52,26 @@ jobs:
           } | tee binary-inspection.txt
           test "$(lipo -archs vfs.rar.22.0.5.dylib)" = arm64
           grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' binary-inspection.txt
-      - name: Save inspection report
+      - name: Collect source and licenses
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/xbmc/vfs.rar.git baseline-source
+          git -C baseline-source checkout --detach 76c0bc985b58d72dc541428a8b2918efc8b26d0a
+          git -C baseline-source archive --format=tar.gz --output="$GITHUB_WORKSPACE/baseline-output/vfs.rar-source.tar.gz" HEAD
+          cp baseline-source/LICENSE.md baseline-output/LICENSE.md
+          cp baseline-source/lib/UnrarXLib/license.txt baseline-output/UnRAR-license.txt
+          cp scripts/build-ios-baseline.sh baseline-output/
+          printf '%s\n' 'Kodi: d686683a55d50e576dd282f53fb2bf9914931b38' 'vfs.rar: 76c0bc985b58d72dc541428a8b2918efc8b26d0a' 'Experimental unsigned baseline; not an installable IPA.' > baseline-output/BUILD-SOURCE.txt
+      - name: Measure build directories
+        run: |
+          du -sh /Users/Shared/xbmc-depends
+          du -sh /Users/Shared/xbmc-depends/* || true
+          du -sh baseline-output
+      - name: Save baseline package
         uses: actions/upload-artifact@v4
         with:
-          name: vfs-rar-22.0.5-ios-arm64-inspection
-          path: |
-            baseline-output/binary-inspection.txt
-            baseline-output/addon.xml
+          name: vfs-rar-22.0.5-ios-arm64-baseline
+          path: baseline-output/
           if-no-files-found: error
           retention-days: 7
       - name: Disk usage
