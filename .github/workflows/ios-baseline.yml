@@ -30,6 +30,39 @@ jobs:
           command -v autoconf automake cmake pkg-config
       - name: Compile unmodified upstream addon
         run: bash scripts/build-ios-baseline.sh
+      - name: Collect and inspect baseline binary
+        run: |
+          set -euo pipefail
+          root="${TMPDIR:-/tmp}"
+          binary="$(find "$root" -path '*/kodi/addons/vfs.rar/vfs.rar.22.0.5.dylib' -type f -print -quit)"
+          test -n "$binary"
+          mkdir -p baseline-output
+          cp "$binary" baseline-output/
+          cp "$(dirname "$binary")/addon.xml" baseline-output/
+          cd baseline-output
+          {
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+            file vfs.rar.22.0.5.dylib
+            lipo -info vfs.rar.22.0.5.dylib
+            xcrun vtool -show-build vfs.rar.22.0.5.dylib
+            otool -L vfs.rar.22.0.5.dylib
+            otool -D vfs.rar.22.0.5.dylib
+            shasum -a 256 vfs.rar.22.0.5.dylib
+          } | tee binary-inspection.txt
+          test "$(lipo -archs vfs.rar.22.0.5.dylib)" = arm64
+          grep -Eq 'platform IOS        if: always()
+        run: df -h
+ binary-inspection.txt
+      - name: Save inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: vfs-rar-22.0.5-ios-arm64-inspection
+          path: |
+            baseline-output/binary-inspection.txt
+            baseline-output/addon.xml
+          if-no-files-found: error
+          retention-days: 7
       - name: Disk usage
         if: always()
         run: df -h
