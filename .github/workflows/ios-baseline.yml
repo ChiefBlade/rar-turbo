@@ -51,9 +51,7 @@ jobs:
             shasum -a 256 vfs.rar.22.0.5.dylib
           } | tee binary-inspection.txt
           test "$(lipo -archs vfs.rar.22.0.5.dylib)" = arm64
-          grep -Eq 'platform IOS        if: always()
-        run: df -h
- binary-inspection.txt
+          grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' binary-inspection.txt
       - name: Save inspection report
         uses: actions/upload-artifact@v4
         with:
