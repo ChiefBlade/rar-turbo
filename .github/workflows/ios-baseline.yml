@@ -28,7 +28,21 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           df -h
           command -v autoconf automake cmake pkg-config
+      - name: Compute dependency cache key
+        id: toolchain
+        run: |
+          set -euo pipefail
+          fingerprint="$({ uname -m; uname -r; sw_vers; xcodebuild -version; xcode-select -p; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk macosx --show-sdk-version; } | shasum -a 256 | cut -d ' ' -f1)"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore dependency cache
+        id: depends-cache
+        uses: actions/cache@v4
+        with:
+          path: /Users/Shared/xbmc-depends
+          key: ios-depends-v1-d686683a55d50e576dd282f53fb2bf9914931b38-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('scripts/build-ios-baseline.sh') }}
       - name: Compile unmodified upstream addon
+        env:
+          DEPENDS_CACHE_HIT: ${{ steps.depends-cache.outputs.cache-hit }}
         run: bash scripts/build-ios-baseline.sh
       - name: Collect and inspect baseline binary
         run: |
