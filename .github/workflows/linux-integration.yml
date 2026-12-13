@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/apply-volume-observer.py'
       - 'src/**'
+      - 'tests/rar_fixture.cpp'
       - '.github/workflows/linux-integration.yml'
 permissions:
   contents: read
@@ -35,3 +36,21 @@ jobs:
           cmake -B vfs.rar/build -DADDONS_TO_BUILD=vfs.rar -DADDON_SRC_PREFIX="$GITHUB_WORKSPACE" -DADDONS_DEFINITION_DIR="$GITHUB_WORKSPACE/xbmc/cmake/addons/addons" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/xbmc/addons" -DPACKAGE_ZIP=1 xbmc/cmake/addons
       - name: Build
         run: cmake --build vfs.rar/build -j2
+      - name: Real RAR fixtures
+        run: |
+          sudo apt-get install -y rar
+          mkdir -p /tmp/rar-fixtures
+          python3 -c 'import random; open("/tmp/rar-fixtures/movie.bin","wb").write(random.Random(123).randbytes(1800000))'
+          cd /tmp/rar-fixtures
+          rar a -m0 -v64k -ep stored.rar movie.bin
+          rar a -m3 -v64k -ep compressed.rar movie.bin
+          cd "$GITHUB_WORKSPACE"
+          lib=$(find vfs.rar/build -name libunrarxlib.a -print -quit)
+          test -n "$lib"
+          g++ -std=c++17 -DRARDLL -DSILENT -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -DBUILD_KODI_ADDON -Ixbmc/xbmc/addons/kodi-dev-kit/include -Ivfs.rar/lib/UnrarXLib -Ivfs.rar/src tests/rar_fixture.cpp "$lib" -pthread -o /tmp/rar-fixture-test
+          first=$(find /tmp/rar-fixtures -name 'stored.part*.rar' | sort | head -1)
+          test -n "$first"
+          /tmp/rar-fixture-test "$first" /tmp/rar-fixtures/movie.bin accept
+          first=$(find /tmp/rar-fixtures -name 'compressed.part*.rar' | sort | head -1)
+          test -n "$first"
+          /tmp/rar-fixture-test "$first" /tmp/rar-fixtures/movie.bin reject
