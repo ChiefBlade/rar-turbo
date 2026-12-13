@@ -1,0 +1,98 @@
+name: iOS Turbo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-turbo.yml'
+      - 'scripts/build-ios-turbo.sh'
+permissions:
+  contents: read
+concurrency:
+  group: ios-turbo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  turbo:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate script and show toolchain
+        run: |
+          bash -n scripts/build-ios-turbo.sh
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h
+          command -v autoconf automake cmake pkg-config
+      - name: Compute dependency cache key
+        id: toolchain
+        run: |
+          set -euo pipefail
+          fingerprint="$({ uname -m; uname -r; sw_vers; xcodebuild -version; xcode-select -p; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk macosx --show-sdk-version; } | shasum -a 256 | cut -d ' ' -f1)"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore dependency cache
+        id: depends-cache
+        uses: actions/cache@v4
+        with:
+          path: /Users/Shared/xbmc-depends
+          key: ios-depends-v1-d686683a55d50e576dd282f53fb2bf9914931b38-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('scripts/build-ios-baseline.sh') }}
+      - name: Compile optimized addon
+        env:
+          DEPENDS_CACHE_HIT: ${{ steps.depends-cache.outputs.cache-hit }}
+        run: bash scripts/build-ios-turbo.sh
+      - name: Collect and inspect optimized binary
+        run: |
+          set -euo pipefail
+          root="${TMPDIR:-/tmp}"
+          binary="$(find "$root" -path '*/kodi/addons/vfs.rar/vfs.rar.22.0.5.dylib' -type f -print -quit)"
+          test -n "$binary"
+          mkdir -p turbo-output
+          cp "$binary" turbo-output/
+          cp "$(dirname "$binary")/addon.xml" turbo-output/
+          cd turbo-output
+          {
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+            file vfs.rar.22.0.5.dylib
+            lipo -info vfs.rar.22.0.5.dylib
+            xcrun vtool -show-build vfs.rar.22.0.5.dylib
+            otool -L vfs.rar.22.0.5.dylib
+            otool -D vfs.rar.22.0.5.dylib
+            shasum -a 256 vfs.rar.22.0.5.dylib
+          } | tee binary-inspection.txt
+          test "$(lipo -archs vfs.rar.22.0.5.dylib)" = arm64
+          grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' binary-inspection.txt
+      - name: Collect source and licenses
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/xbmc/vfs.rar.git baseline-source
+          git -C baseline-source checkout --detach 76c0bc985b58d72dc541428a8b2918efc8b26d0a
+          git -C baseline-source archive --format=tar.gz --output="$GITHUB_WORKSPACE/turbo-output/vfs.rar-source.tar.gz" HEAD
+          cp baseline-source/LICENSE.md turbo-output/LICENSE.md
+          cp baseline-source/lib/UnrarXLib/license.txt turbo-output/UnRAR-license.txt
+          cp scripts/build-ios-turbo.sh scripts/apply-volume-observer.py turbo-output/
+          cp -R src turbo-output/
+          git rev-parse HEAD > turbo-output/TURBO-REVISION.txt
+          python3 scripts/apply-volume-observer.py baseline-source
+          git -C baseline-source diff > turbo-output/upstream.patch
+          tar -czf turbo-output/vfs.rar-patched-source.tar.gz -C baseline-source --exclude=.git .
+          printf '%s\n' 'Kodi: d686683a55d50e576dd282f53fb2bf9914931b38' 'vfs.rar: 76c0bc985b58d72dc541428a8b2918efc8b26d0a' 'Experimental RAR Turbo 22.0.5.1; upstream ABI version retained; unsigned, not an installable IPA.' > turbo-output/BUILD-SOURCE.txt
+      - name: Measure build directories
+        run: |
+          du -sh /Users/Shared/xbmc-depends
+          du -sh /Users/Shared/xbmc-depends/* || true
+          du -sh turbo-output
+      - name: Save optimized package
+        uses: actions/upload-artifact@v4
+        with:
+          name: vfs-rar-22.0.5.1-ios-arm64-turbo
+          path: turbo-output/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Disk usage
+        if: always()
+        run: df -h
