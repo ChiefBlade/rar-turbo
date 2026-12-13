@@ -15,13 +15,14 @@ struct Extent
   int64_t physical;
   int64_t length;
   int64_t volumeSize;
+  int64_t modified;
 };
 
 class VolumeIndex
 {
 public:
   bool Append(const std::string& volume, int64_t physical, int64_t length,
-              int64_t volumeSize, bool splitBefore, bool splitAfter)
+              int64_t volumeSize, bool splitBefore, bool splitAfter, int64_t modified = 0)
   {
     if (m_failed || m_complete || volume.empty() || physical < 0 ||
         length <= 0 || volumeSize < physical || length > volumeSize - physical ||
@@ -33,7 +34,7 @@ public:
       m_failed = true;
       return false;
     }
-    m_extents.push_back({volume, m_size, physical, length, volumeSize});
+    m_extents.push_back({volume, m_size, physical, length, volumeSize, modified});
     m_size += length;
     m_complete = !splitAfter;
     return true;
@@ -54,6 +55,7 @@ public:
     return &*--it;
   }
 
+  const std::vector<Extent>& Extents() const { return m_extents; }
   int64_t Size() const { return m_size; }
 
   // Bounded SEEK_SET / SEEK_CUR / SEEK_END calculation without overflow.
