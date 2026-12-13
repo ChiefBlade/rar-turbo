@@ -15,6 +15,7 @@ struct Observation
   bool splitBefore;
   bool splitAfter;
   bool eligible;
+  int64_t modified = 0;
 };
 
 // One instance per successful archive listing. Deliberately rejects archives
@@ -41,7 +42,7 @@ public:
       m_seen = true;
     }
     if (!m_index.Append(o.volume, o.physical, o.packed, o.volumeSize,
-                        o.splitBefore, o.splitAfter))
+                        o.splitBefore, o.splitAfter, o.modified))
       m_failed = true;
   }
 
