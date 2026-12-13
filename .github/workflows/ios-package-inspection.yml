@@ -1,0 +1,74 @@
+name: Inspect official iOS baseline package
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-package-inspection.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Download verified baseline artifact
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: 16657970459
+          run-id: 48967714614
+          github-token: ${{ github.token }}
+          path: baseline
+      - name: Download official Kodi RC2
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --max-time 600 'https://mirrors.kodi.tv/releases/darwin/ios-arm64/org.xbmc.kodi-ios_22.0~rc2_iphoneos-arm64.deb' -o kodi.deb
+          mkdir unpack report
+          shasum -a 256 kodi.deb | tee report/package-sha256.txt
+          ar -t kodi.deb
+          member="$(ar -t kodi.deb | grep -E '^data\.tar(\.(gz|xz|zst|bz2))?$')"
+          test -n "$member"
+          ar -p kodi.deb "$member" > "$member"
+          tar -xf "$member" -C unpack
+      - name: Compare original and compiled addon
+        run: |
+          set -euo pipefail
+          app="$(find unpack -type d -name Kodi.app -print -quit)"
+          test -n "$app"
+          find "$app" -iname '*vfs.rar*' -print | tee report/rar-layout.txt
+          plutil -p "$app/Info.plist" > report/app-info.txt
+          find baseline -type f -print
+          candidate="$(find baseline -type f -name vfs.rar.22.0.5.dylib -print -quit)"
+          test -n "$candidate"
+          echo "5055b71051d94c5b7af7e1a8eab75b2b3a7f43051ce2f25d3897de57db6b8b8d  $candidate" | shasum -a 256 -c
+          inspect() {
+            local binary="$1" label="$2"
+            file "$binary"
+            lipo -info "$binary"
+            xcrun vtool -show-build "$binary"
+            otool -D "$binary"
+            otool -L "$binary"
+            nm -gUj "$binary" | LC_ALL=C sort -u > "report/$label-symbols.txt"
+          }
+          inspect "$candidate" candidate | tee report/candidate.txt
+          count=0
+          while IFS= read -r -d '' f; do
+            if file -b "$f" | grep -q 'Mach-O'; then
+              count=$((count+1))
+              printf '%s\n' "$f" >> report/original-binaries.txt
+              inspect "$f" "original-$count" | tee "report/original-$count.txt"
+              diff -u "report/original-$count-symbols.txt" report/candidate-symbols.txt > "report/symbol-diff-$count.txt" || test "$?" -eq 1
+            fi
+          done < <(find "$app" -type f -ipath '*vfs.rar*' -print0)
+          test "$count" -gt 0
+          find "$app" -ipath '*vfs.rar*/addon.xml' -exec cp {} report/original-addon.xml \;
+          find baseline -name addon.xml -exec cp {} report/candidate-addon.xml \;
+      - name: Retain inspection report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-rc2-package-inspection
+          path: report/
+          retention-days: 7
+          if-no-files-found: warn
