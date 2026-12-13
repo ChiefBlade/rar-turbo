@@ -14,7 +14,7 @@ def replace(path, old, new):
     p.write_text(s.replace(old, new))
 for name in ("VolumeIndex.h", "VolumeCollector.h", "IndexedReader.h", "KodiVolumeBackend.h"):
     shutil.copyfile(project / "src" / name, root / "src" / name)
-replace("lib/UnrarXLib/dll.cpp", '#include "rar.hpp"', '#include "rar.hpp"\n#include "../../src/VolumeCollector.h"')
+replace("lib/UnrarXLib/dll.cpp", '#include "rar.hpp"', '#include "rar.hpp"\n#include "../../src/VolumeCollector.h"\n#include <kodi/Filesystem.h>')
 replace("lib/UnrarXLib/dll.cpp", "  int HeaderSize;", """  int HeaderSize;
   rarturbo::VolumeCollector* TurboCollector = nullptr;""")
 replace("lib/UnrarXLib/dll.cpp", "HANDLE PASCAL RAROpenArchive(struct RAROpenArchiveData *r)", """void RARTurboObserve(HANDLE handle, rarturbo::VolumeCollector* collector)
@@ -40,10 +40,15 @@ replace("lib/UnrarXLib/dll.cpp", """    FileHeader *hd=&Data->Arc.FileHead;
           hd->Method == 0 && !hd->Encrypted && !hd->Solid && !hd->Dir &&
           !hd->UnknownUnpSize && hd->RedirType == FSREDIR_NONE &&
           hd->PackSize > 0 && arc.NextBlockPos >= hd->PackSize;
+      kodi::vfs::FileStatus status;
+      const bool identified = eligible && kodi::vfs::StatFile(volume, status) &&
+          status.GetSize() == static_cast<uint64_t>(arc.FileLength()) &&
+          status.GetModificationTime() > 0;
       Data->TurboCollector->Observe({volume, memberName,
           eligible ? arc.NextBlockPos - hd->PackSize : -1,
           hd->PackSize, arc.FileLength(), hd->UnpSize,
-          hd->SplitBefore, hd->SplitAfter, eligible});
+          hd->SplitBefore, hd->SplitAfter, identified,
+          identified ? static_cast<int64_t>(status.GetModificationTime()) : 0});
     }
     if (Data->OpenMode==RAR_OM_LIST && hd->SplitBefore)""")
 
