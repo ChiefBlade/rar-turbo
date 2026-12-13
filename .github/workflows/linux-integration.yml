@@ -44,6 +44,10 @@ jobs:
           cd /tmp/rar-fixtures
           rar a -m0 -v64k -ep stored.rar movie.bin
           rar a -m3 -v64k -ep compressed.rar movie.bin
+          rar a -m0 -v64k -vn -ep legacy.rar movie.bin
+          test -f legacy.rar && test -f legacy.r00
+          printf 'second member' > extra.txt
+          rar a -m0 -v64k -ep multi.rar movie.bin extra.txt
           cd "$GITHUB_WORKSPACE"
           lib=$(find vfs.rar/build -name libunrarxlib.a -print -quit)
           test -n "$lib"
@@ -52,5 +56,9 @@ jobs:
           test -n "$first"
           /tmp/rar-fixture-test "$first" /tmp/rar-fixtures/movie.bin accept
           first=$(find /tmp/rar-fixtures -name 'compressed.part*.rar' | sort | head -1)
+          test -n "$first"
+          /tmp/rar-fixture-test "$first" /tmp/rar-fixtures/movie.bin reject
+          /tmp/rar-fixture-test /tmp/rar-fixtures/legacy.rar /tmp/rar-fixtures/movie.bin accept
+          first=$(find /tmp/rar-fixtures -name 'multi.part*.rar' | sort | head -1)
           test -n "$first"
           /tmp/rar-fixture-test "$first" /tmp/rar-fixtures/movie.bin reject
