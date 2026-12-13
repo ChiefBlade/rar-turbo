@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "RarFile.h"
+#include "RarManager.h"
+#include <sys/stat.h>
+#include <cassert>
+#include <fstream>
+#include <iostream>
+#include <cstring>
+#include <cstdlib>
+#include <random>
+static size_t opens=0,activated=0;
+static FILE* AsFile(void* f){return static_cast<FILE*>(f);}
+int main(int argc,char** argv)
+{
+  assert(argc==4);
+  AddonToKodiFuncTable_kodi_filesystem fs{};
+  AddonToKodiFuncTable_Addon toKodi{};
+  AddonGlobalInterface iface{};
+  iface.toKodi=&toKodi;
+  toKodi.kodi_filesystem=&fs;
+  toKodi.addon_log_msg=[](void*,int,const char* msg){if(std::string(msg).find("RAR Turbo: indexed reader active")!=std::string::npos) ++activated;};
+  kodi::addon::CPrivateBase::m_interface=&iface;
+  fs.file_exists=[](void*,const char* path,bool){struct stat s{};return stat(path,&s)==0;};
+  fs.stat_file=[](void*,const char* path,STAT_STRUCTURE* out){
+    struct stat s{};
+    if(stat(path,&s)!=0) return false;
+    out->size=s.st_size;out->modificationTime=s.st_mtime;
+    out->isRegular=S_ISREG(s.st_mode);out->isDirectory=S_ISDIR(s.st_mode);
+    return true;
+  };
+  fs.open_file=[](void*,const char* path,unsigned int)->void*{++opens;return fopen(path,"rb");};
+  fs.close_file=[](void*,void* f){fclose(AsFile(f));};
+  fs.read_file=[](void*,void* f,void* p,size_t n)->ssize_t{
+    auto got=fread(p,1,n,AsFile(f));return ferror(AsFile(f))?-1:static_cast<ssize_t>(got);};
+  fs.seek_file=[](void*,void* f,int64_t p,int w)->int64_t{
+    return fseeko(AsFile(f),p,w)==0?ftello(AsFile(f)):-1;};
+  fs.get_file_position=[](void*,void* f)->int64_t{return ftello(AsFile(f));};
+  fs.get_file_length=[](void*,void* f)->int64_t{
+    struct stat s{};return fstat(fileno(AsFile(f)),&s)==0?s.st_size:-1;};
+  fs.io_control_get_seek_possible=[](void*,void*){return true;};
+  fs.get_file_chunk_size=[](void*,void*){return 0;};
+
+
+  AddonToKodiFuncTable_kodi_addon settings{};
+  toKodi.kodi_addon=&settings;
+  toKodi.free_string=[](void*,char* p){free(p);};
+  settings.get_temp_path=[](void*){return strdup("/tmp");};
+  settings.get_user_path=[](void*){return strdup("/tmp/rar-fixtures");};
+  settings.get_setting_bool=[](void*,const char*,bool* value){*value=false;return true;};
+  settings.get_setting_string=[](void*,const char*,char** value){*value=strdup("");return true;};
+
+  KODI_ADDON_INSTANCE_INFO info{};
+  info.type=ADDON_INSTANCE_VFS;
+  info.version="3.0.0";
+  KODI_ADDON_INSTANCE_FUNC functions{};
+  KodiToAddonFuncTable_VFSEntry api{};
+  AddonInstance_VFSEntry vfs{};
+  vfs.toAddon=&api;
+  KODI_ADDON_INSTANCE_STRUCT instance{};
+  instance.info=&info;
+  instance.functions=&functions;
+  instance.vfs=&vfs;
+  CRARFile addon{kodi::addon::IInstanceInfo(&instance)};
+  VFSURL url{};
+  url.url=argv[1];url.hostname=argv[1];url.filename="movie.bin";
+  url.domain=url.options=url.username=url.password=url.sharename="";
+  url.protocol="rar";url.redacted=argv[1];
+  auto h=api.open(&vfs,&url);
+  if(std::string(argv[3])=="reject")
+  {
+    assert(!h && activated==0);
+    addon.DisconnectAll();
+    std::cout<<"VFS compressed archive original setting respected\n";
+    return 0;
+  }
+  assert(h && activated==1);
+  std::ifstream input(argv[2],std::ios::binary);
+  assert(input);
+  std::vector<uint8_t> expected((std::istreambuf_iterator<char>(input)),{});
+  std::vector<uint8_t> out(expected.size());
+  assert(api.get_length(&vfs,h)==int64_t(expected.size()));
+  assert(api.get_position(&vfs,h)==0);
+  assert(api.io_control_get_seek_possible(&vfs,h));
+  auto before=opens;
+  assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));
+  assert(api.read(&vfs,h,out.data(),1)==1 && out[0]==expected.back());
+  assert(opens-before==1);
+  assert(api.get_position(&vfs,h)==int64_t(expected.size()));
+  assert(api.read(&vfs,h,out.data(),1)==0);
+  assert(api.seek(&vfs,h,0,SEEK_SET)==0);
+  assert(api.read(&vfs,h,out.data(),out.size())==int64_t(out.size()) && out==expected);
+  assert(api.close(&vfs,h));
+  h=api.open(&vfs,&url);
+  assert(h && activated==2 && api.get_position(&vfs,h)==0);
+  assert(api.close(&vfs,h));
+  addon.DisconnectAll();
+  std::cout<<"VFS lifecycle passed: open, seek, read, length, position, EOF, close, reopen\n";
+}
