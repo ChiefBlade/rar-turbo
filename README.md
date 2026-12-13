@@ -3,9 +3,9 @@
 Experimental performance improvements for Kodi's RAR virtual filesystem, especially stored multi-volume archives on high-latency network connections.
 
 ## Status
-Baseline compilation has succeeded twice. Run #3 verified an ARM64 Mach-O iOS dylib (Xcode 16.4, SDK 18.5, minimum iOS 12.0). Run #4 adds retention of the binary, source and license files, and dependency-size measurements. Device compatibility is not yet verified. No RAR algorithm changes yet. See [Actions](https://github.com/ChiefBlade/rar-turbo/actions) for live results.
+Unmodified iOS baseline compiled, packaged and played on a separate device installation. The experimental volume index and reader passed boundary tests and 10,000 synthetic seek/read byte comparisons (Actions run 49125631825). Integration code now collects split headers during listing and routes eligible stored single-member archives through an indexed Kodi VFS reader. Size and modification-time checks are conservative but not cryptographic identity guarantees. Linux integration compilation and real RAR fixtures remain unverified; no optimized device build or measured performance improvement yet.
 
-Next: measure and cache compiled dependencies with exact toolchain/source keys, verify packaging and redistribution requirements, then test the unmodified baseline on a device. Planned first optimized version: 22.0.5.1, subject to version/ABI validation.
+Next: validate integration, test actual RAR3/RAR5 archives and fallback, measure metadata-validation overhead, then build an isolated iOS test package.
 
 ## Baseline
 - Kodi: `d686683a55d50e576dd282f53fb2bf9914931b38` (22 RC2).
