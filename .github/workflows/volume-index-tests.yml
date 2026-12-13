@@ -1,0 +1,19 @@
+name: Volume index tests
+on:
+  push:
+    paths:
+      - 'src/VolumeIndex.h'
+      - 'tests/**'
+      - '.github/workflows/volume-index-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/volume_index.cpp -o /tmp/volume-index
+          /tmp/volume-index
