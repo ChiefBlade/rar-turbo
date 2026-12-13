@@ -72,6 +72,7 @@ jobs:
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin reject
           first=$(find /tmp/rar-fixtures -name 'multi.part*.rar' | sort | head -1)
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback
+          /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback-probe | tee /tmp/patched-probe.log
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/volume_index.cpp -o /tmp/volume-index
           /tmp/volume-index
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/indexed_reader.cpp -o /tmp/indexed-reader
@@ -87,3 +88,7 @@ jobs:
           g++ -std=c++17 -DRARDLL -DSILENT -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -DBUILD_KODI_ADDON -Ixbmc/xbmc/addons/kodi-dev-kit/include -Ivfs.rar/lib/UnrarXLib -Ivfs.rar/src tests/vfs_lifecycle.cpp vfs.rar/src/RarControl.cpp vfs.rar/src/RarFile.cpp vfs.rar/src/RarExtractThread.cpp vfs.rar/src/RarManager.cpp vfs.rar/src/RarPassword.cpp "$lib" -ltinyxml -pthread -o /tmp/vfs-upstream
           first=$(find /tmp/rar-fixtures -name 'multi.part*.rar' | sort | head -1)
           /tmp/vfs-upstream "$first" /tmp/rar-fixtures/movie.bin fallback
+          /tmp/vfs-upstream "$first" /tmp/rar-fixtures/movie.bin fallback-probe | tee /tmp/upstream-probe.log
+          grep "^Fallback probe:" /tmp/patched-probe.log > /tmp/patched-result
+          grep "^Fallback probe:" /tmp/upstream-probe.log > /tmp/upstream-result
+          diff -u /tmp/upstream-result /tmp/patched-result
