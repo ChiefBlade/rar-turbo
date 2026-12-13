@@ -1,0 +1,37 @@
+name: Linux integration
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/apply-volume-observer.py'
+      - 'src/**'
+      - '.github/workflows/linux-integration.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: xbmc/xbmc
+          ref: d686683a55d50e576dd282f53fb2bf9914931b38
+          path: xbmc
+      - uses: actions/checkout@v4
+        with:
+          repository: xbmc/vfs.rar
+          ref: 76c0bc985b58d72dc541428a8b2918efc8b26d0a
+          path: vfs.rar
+      - name: Apply integration
+        run: python3 scripts/apply-volume-observer.py vfs.rar
+      - name: Dependencies
+        run: sudo apt-get update && sudo apt-get install -y libtinyxml-dev
+      - name: Configure
+        run: |
+          mkdir -p xbmc/cmake/addons/addons/vfs.rar
+          echo "vfs.rar $GITHUB_WORKSPACE/vfs.rar" > xbmc/cmake/addons/addons/vfs.rar/vfs.rar.txt
+          cmake -B vfs.rar/build -DADDONS_TO_BUILD=vfs.rar -DADDON_SRC_PREFIX="$GITHUB_WORKSPACE" -DADDONS_DEFINITION_DIR="$GITHUB_WORKSPACE/xbmc/cmake/addons/addons" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/xbmc/addons" -DPACKAGE_ZIP=1 xbmc/cmake/addons
+      - name: Build
+        run: cmake --build vfs.rar/build -j2
