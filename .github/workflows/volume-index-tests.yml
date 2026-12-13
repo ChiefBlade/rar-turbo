@@ -2,7 +2,7 @@ name: Volume index tests
 on:
   push:
     paths:
-      - 'src/VolumeIndex.h'
+      - 'src/**'
       - 'tests/**'
       - '.github/workflows/volume-index-tests.yml'
   workflow_dispatch:
@@ -17,3 +17,5 @@ jobs:
       - run: |
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/volume_index.cpp -o /tmp/volume-index
           /tmp/volume-index
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/indexed_reader.cpp -o /tmp/indexed-reader
+          /tmp/indexed-reader
