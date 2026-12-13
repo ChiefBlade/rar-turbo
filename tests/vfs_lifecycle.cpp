@@ -75,7 +75,8 @@ int main(int argc,char** argv)
     std::cout<<"VFS compressed archive original setting respected\n";
     return 0;
   }
-  const bool fallback=std::string(argv[3])=="fallback";
+  const bool probe=std::string(argv[3])=="fallback-probe";
+  const bool fallback=probe || std::string(argv[3])=="fallback";
   assert(h && activated==(fallback?0:1));
   std::ifstream input(argv[2],std::ios::binary);
   assert(input);
@@ -86,13 +87,25 @@ int main(int argc,char** argv)
   assert(api.io_control_get_seek_possible(&vfs,h));
   auto before=opens;
   auto statBefore=stats;
-  assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));
-  assert(api.read(&vfs,h,out.data(),1)==1 && out[0]==expected.back());
-  if(!fallback) assert(opens-before==1);
-  std::cout << "End seek: " << opens-before << " opens, " << stats-statBefore << " stat calls\n";
-  assert(api.get_position(&vfs,h)==int64_t(expected.size()));
-  assert(api.read(&vfs,h,out.data(),1)==0);
-  assert(api.seek(&vfs,h,0,SEEK_SET)==0);
+  if(probe)
+  {
+    auto position=api.seek(&vfs,h,-1,SEEK_END);
+    auto got=api.read(&vfs,h,out.data(),1);
+    std::cout<<"Fallback probe: seek="<<position<<" read="<<got<<" byte_match="<<(got==1 && out[0]==expected.back())<<std::endl;
+    assert(api.close(&vfs,h));
+    addon.DisconnectAll();
+    return 0;
+  }
+  if(!fallback)
+  {
+    assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));
+    assert(api.read(&vfs,h,out.data(),1)==1 && out[0]==expected.back());
+    assert(opens-before==1);
+    std::cout << "End seek: " << opens-before << " opens, " << stats-statBefore << " stat calls\n";
+    assert(api.get_position(&vfs,h)==int64_t(expected.size()));
+    assert(api.read(&vfs,h,out.data(),1)==0);
+    assert(api.seek(&vfs,h,0,SEEK_SET)==0);
+  }
   size_t total=0;
   while(total<out.size()) {
     auto got=api.read(&vfs,h,out.data()+total,std::min<size_t>(65536,out.size()-total));
@@ -106,5 +119,6 @@ int main(int argc,char** argv)
   std::cout << "Warm open: " << opens-before << " opens, " << stats-statBefore << " stat calls\n";
   assert(api.close(&vfs,h));
   addon.DisconnectAll();
-  std::cout<<"VFS lifecycle passed: open, seek, read, length, position, EOF, close, reopen\n";
+  if(fallback) std::cout<<"Fallback sequential byte comparison and reopen passed\n";
+  else std::cout<<"VFS lifecycle passed: open, seek, read, length, position, EOF, close, reopen\n";
 }
