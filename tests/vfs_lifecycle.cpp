@@ -8,11 +8,14 @@
 #include <cstring>
 #include <cstdlib>
 #include <random>
+#include <filesystem>
 static size_t opens=0,activated=0,stats=0;
+static bool unpack=false;
 static FILE* AsFile(void* f){return static_cast<FILE*>(f);}
 int main(int argc,char** argv)
 {
   assert(argc==4);
+  unpack=std::string(argv[3])=="extract";
   AddonToKodiFuncTable_kodi_filesystem fs{};
   AddonToKodiFuncTable_Addon toKodi{};
   AddonGlobalInterface iface{};
@@ -30,6 +33,14 @@ int main(int argc,char** argv)
     return true;
   };
   fs.open_file=[](void*,const char* path,unsigned int)->void*{++opens;return fopen(path,"rb");};
+  fs.open_file_for_write=[](void*,const char* path,bool overwrite)->void*{return fopen(path,overwrite?"wb":"ab");};
+  fs.write_file=[](void*,void* f,const void* p,size_t n)->ssize_t{return fwrite(p,1,n,AsFile(f));};
+  fs.flush_file=[](void*,void* f){fflush(AsFile(f));};
+  fs.delete_file=[](void*,const char* p){return std::remove(p)==0;};
+  fs.directory_exists=[](void*,const char* p){return std::filesystem::is_directory(p);};
+  fs.create_directory=[](void*,const char* p){return std::filesystem::create_directories(p)||std::filesystem::is_directory(p);};
+  fs.remove_directory=[](void*,const char* p){return std::filesystem::remove(p);};
+  fs.remove_directory_recursive=[](void*,const char* p){return std::filesystem::remove_all(p)>0;};
   fs.close_file=[](void*,void* f){fclose(AsFile(f));};
   fs.read_file=[](void*,void* f,void* p,size_t n)->ssize_t{
     auto got=fread(p,1,n,AsFile(f));return ferror(AsFile(f))?-1:static_cast<ssize_t>(got);};
@@ -47,7 +58,7 @@ int main(int argc,char** argv)
   toKodi.free_string=[](void*,char* p){free(p);};
   settings.get_temp_path=[](void*){return strdup("/tmp");};
   settings.get_user_path=[](void*){return strdup("/tmp/rar-fixtures");};
-  settings.get_setting_bool=[](void*,const char*,bool* value){*value=false;return true;};
+  settings.get_setting_bool=[](void*,const char* key,bool* value){*value=unpack && std::string(key)=="unpack_compressed";return true;};
   settings.get_setting_string=[](void*,const char*,char** value){*value=strdup("");return true;};
 
   KODI_ADDON_INSTANCE_INFO info{};
@@ -76,7 +87,7 @@ int main(int argc,char** argv)
     return 0;
   }
   const bool probe=std::string(argv[3])=="fallback-probe";
-  const bool fallback=probe || std::string(argv[3])=="fallback";
+  const bool fallback=unpack || probe || std::string(argv[3])=="fallback";
   assert(h && activated==(fallback?0:1));
   std::ifstream input(argv[2],std::ios::binary);
   assert(input);
