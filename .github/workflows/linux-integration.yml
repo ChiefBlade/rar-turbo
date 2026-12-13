@@ -5,7 +5,7 @@ on:
     paths:
       - 'scripts/apply-volume-observer.py'
       - 'src/**'
-      - 'tests/rar_fixture.cpp'
+      - 'tests/**'
       - '.github/workflows/linux-integration.yml'
 permissions:
   contents: read
@@ -44,8 +44,10 @@ jobs:
           cd /tmp/rar-fixtures
           rar a -m0 -v64k -ep stored.rar movie.bin
           rar a -m3 -v64k -ep compressed.rar movie.bin
-          rar a -m0 -v64k -vn -ep legacy.rar movie.bin
-          test -f legacy.rar && test -f legacy.r00
+          python3 "$GITHUB_WORKSPACE/tests/make_legacy_fixture.py" movie.bin legacy.rar
+          test -f legacy.rar
+          test -f legacy.r00
+          rar t legacy.rar
           printf 'second member' > extra.txt
           rar a -m0 -v64k -ep multi.rar movie.bin extra.txt
           cd "$GITHUB_WORKSPACE"
