@@ -44,7 +44,7 @@ jobs:
           cd /tmp/rar-fixtures
           rar a -m0 -v64k -ep stored.rar movie.bin
           mkdir compressible
-          python3 -c 'import random; b=random.Random(42).randbytes(4096); open("compressible/movie.bin","wb").write(b*440)'
+          python3 -c 'import random; b=random.Random(42).randbytes(4096); open("compressible/movie.bin","wb").write(b*120)'
           rar a -m3 -ep compressed.rar compressible/movie.bin
           rar t compressed.rar
           rar lt compressed.rar | tee compressed-info.txt
@@ -79,6 +79,7 @@ jobs:
           /tmp/vfs-lifecycle /tmp/rar-fixtures/legacy.rar /tmp/rar-fixtures/movie.bin accept
           first=$(find /tmp/rar-fixtures -name 'compressed.rar' | head -1)
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/compressible/movie.bin reject
+          /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/compressible/movie.bin extract
           first=$(find /tmp/rar-fixtures -name 'multi.part*.rar' | sort | head -1)
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback-probe | tee /tmp/patched-probe.log
@@ -101,3 +102,4 @@ jobs:
           grep "^Fallback probe:" /tmp/patched-probe.log > /tmp/patched-result
           grep "^Fallback probe:" /tmp/upstream-probe.log > /tmp/upstream-result
           diff -u /tmp/upstream-result /tmp/patched-result
+          /tmp/vfs-upstream /tmp/rar-fixtures/compressed.rar /tmp/rar-fixtures/compressible/movie.bin extract
