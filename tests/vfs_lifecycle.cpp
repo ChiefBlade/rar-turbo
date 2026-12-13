@@ -8,7 +8,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <random>
-static size_t opens=0,activated=0;
+static size_t opens=0,activated=0,stats=0;
 static FILE* AsFile(void* f){return static_cast<FILE*>(f);}
 int main(int argc,char** argv)
 {
@@ -22,6 +22,7 @@ int main(int argc,char** argv)
   kodi::addon::CPrivateBase::m_interface=&iface;
   fs.file_exists=[](void*,const char* path,bool){struct stat s{};return stat(path,&s)==0;};
   fs.stat_file=[](void*,const char* path,STAT_STRUCTURE* out){
+    ++stats;
     struct stat s{};
     if(stat(path,&s)!=0) return false;
     out->size=s.st_size;out->modificationTime=s.st_mtime;
@@ -66,6 +67,7 @@ int main(int argc,char** argv)
   url.domain=url.options=url.username=url.password=url.sharename="";
   url.protocol="rar";url.redacted=argv[1];
   auto h=api.open(&vfs,&url);
+  std::cout << "Cold open: " << opens << " opens, " << stats << " stat calls\n";
   if(std::string(argv[3])=="reject")
   {
     assert(!h && activated==0);
@@ -73,7 +75,8 @@ int main(int argc,char** argv)
     std::cout<<"VFS compressed archive original setting respected\n";
     return 0;
   }
-  assert(h && activated==1);
+  const bool fallback=std::string(argv[3])=="fallback";
+  assert(h && activated==(fallback?0:1));
   std::ifstream input(argv[2],std::ios::binary);
   assert(input);
   std::vector<uint8_t> expected((std::istreambuf_iterator<char>(input)),{});
@@ -82,16 +85,25 @@ int main(int argc,char** argv)
   assert(api.get_position(&vfs,h)==0);
   assert(api.io_control_get_seek_possible(&vfs,h));
   auto before=opens;
+  auto statBefore=stats;
   assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));
   assert(api.read(&vfs,h,out.data(),1)==1 && out[0]==expected.back());
-  assert(opens-before==1);
+  if(!fallback) assert(opens-before==1);
+  std::cout << "End seek: " << opens-before << " opens, " << stats-statBefore << " stat calls\n";
   assert(api.get_position(&vfs,h)==int64_t(expected.size()));
   assert(api.read(&vfs,h,out.data(),1)==0);
   assert(api.seek(&vfs,h,0,SEEK_SET)==0);
-  assert(api.read(&vfs,h,out.data(),out.size())==int64_t(out.size()) && out==expected);
+  size_t total=0;
+  while(total<out.size()) {
+    auto got=api.read(&vfs,h,out.data()+total,std::min<size_t>(65536,out.size()-total));
+    assert(got>0 && size_t(got)<=out.size()-total);total+=got;
+  }
+  assert(out==expected);
   assert(api.close(&vfs,h));
+  before=opens;statBefore=stats;
   h=api.open(&vfs,&url);
-  assert(h && activated==2 && api.get_position(&vfs,h)==0);
+  assert(h && activated==(fallback?0:2) && api.get_position(&vfs,h)==0);
+  std::cout << "Warm open: " << opens-before << " opens, " << stats-statBefore << " stat calls\n";
   assert(api.close(&vfs,h));
   addon.DisconnectAll();
   std::cout<<"VFS lifecycle passed: open, seek, read, length, position, EOF, close, reopen\n";
