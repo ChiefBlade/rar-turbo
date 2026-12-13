@@ -1,0 +1,82 @@
+name: Prepare isolated iOS baseline test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-test-package.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: 16657970459
+          run-id: 48967714614
+          github-token: ${{ github.token }}
+          path: baseline
+      - name: Fetch and verify official package
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --max-time 600 'https://mirrors.kodi.tv/releases/darwin/ios-arm64/org.xbmc.kodi-ios_22.0~rc2_iphoneos-arm64.deb' -o kodi.deb
+          echo '6e249ed841fcd33afe5d7724578667f90fe83a2ef4834c4bb68cd3c36168f283  kodi.deb' | shasum -a 256 -c
+          mkdir unpack Payload report
+          member="$(ar -t kodi.deb | grep -E '^data\.tar(\.(gz|xz|zst|bz2))?$')"
+          ar -p kodi.deb "$member" > "$member"
+          tar -xf "$member" -C unpack
+          mv unpack/Applications/Kodi.app Payload/
+      - name: Verify and replace RAR framework binary
+        run: |
+          set -euo pipefail
+          app=Payload/Kodi.app
+          original="$app/Frameworks/vfs.rar.22.0.5.framework/vfs.rar.22.0.5"
+          candidate="$(find baseline -type f -name vfs.rar.22.0.5.dylib -print -quit)"
+          test -f "$original"
+          test -n "$candidate"
+          echo "5055b71051d94c5b7af7e1a8eab75b2b3a7f43051ce2f25d3897de57db6b8b8d  $candidate" | shasum -a 256 -c
+          test "$(lipo -archs "$original")" = arm64
+          test "$(lipo -archs "$candidate")" = arm64
+          nm -gUj "$original" | LC_ALL=C sort -u > report/original-symbols.txt
+          nm -gUj "$candidate" | LC_ALL=C sort -u > report/candidate-symbols.txt
+          cmp report/original-symbols.txt report/candidate-symbols.txt
+          cmp "$app/AppData/AppHome/addons/vfs.rar/addon.xml" "$(find baseline -name addon.xml -print -quit)"
+          oldid="$(otool -D "$original" | tail -1)"
+          test "$oldid" = '@executable_path/Frameworks/vfs.rar.22.0.5.framework/vfs.rar.22.0.5'
+          cp "$candidate" "$original"
+          chmod 755 "$original"
+          install_name_tool -id "$oldid" "$original"
+          test "$(otool -D "$original" | tail -1)" = "$oldid"
+          nm -gUj "$original" | LC_ALL=C sort -u | cmp - report/original-symbols.txt
+          otool -L "$original" | tee report/replacement-dependencies.txt
+          xcrun vtool -show-build "$original" | tee report/replacement-platform.txt
+          shasum -a 256 "$original" > report/replacement-sha256.txt
+      - name: Set separate app identity and create IPA
+        run: |
+          set -euo pipefail
+          app=Payload/Kodi.app
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier org.xbmc.kodi-ios.rarturbotest' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Kodi RAR Test' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 kodi-rarturbotest' "$app/Info.plist"
+          plutil -lint "$app/Info.plist"
+          plutil -p "$app/Info.plist" > report/test-info.txt
+          # Original signing is invalid after patching; Sideloadly must re-sign the entire app.
+          find "$app" -type d -name _CodeSignature -prune -exec rm -rf {} +
+          find "$app" -name embedded.mobileprovision -type f -delete
+          mkdir -p output
+          ditto -c -k --sequesterRsrc --keepParent Payload output/Kodi-22-RC2-RAR-baseline-test.ipa
+          unzip -tq output/Kodi-22-RC2-RAR-baseline-test.ipa
+          shasum -a 256 output/*.ipa | tee report/ipa-sha256.txt
+          cp -R report output/
+          printf '%s\n' 'Unsigned experimental private test; requires full re-signing. Do not overwrite the production app. Runtime isolation and compatibility remain to be tested.' > output/README.txt
+      - name: Retain inspection reports only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-ios-package-report
+          path: report/
+          retention-days: 7
+          if-no-files-found: warn
