@@ -3,9 +3,14 @@
 Experimental performance improvements for Kodi's RAR virtual filesystem, especially stored multi-volume archives on high-latency network connections.
 
 ## Status
-Unmodified iOS baseline compiled, packaged and played on a separate device installation. The experimental volume index and reader passed boundary tests and 10,000 synthetic seek/read byte comparisons (Actions run 49125631825). Integration code now collects split headers during listing and routes eligible stored single-member archives through an indexed Kodi VFS reader. Size and modification-time checks are conservative but not cryptographic identity guarantees. Linux integration compilation and real RAR fixtures remain unverified; no optimized device build or measured performance improvement yet.
+Version 22.0.5.2 is working in an isolated iOS device installation. Linux integration run 49351122174 passed real RAR4/RAR5 fixtures, small-stack VFS lifecycle, byte comparisons, fallback checks and sanitizer unit tests. Device tests confirmed indexed seeking; startup latency remains a target. The index is currently in memory only. Existing size/mtime checks are not cryptographic identity guarantees.
 
-Next: validate integration, test actual RAR3/RAR5 archives and fallback, measure metadata-validation overhead, then build an isolated iOS test package.
+### 22.0.5.3 development
+- Measure full validation duration and number of checked extents without logging paths.
+- Kodi's pinned SMB implementation obtains raw metadata via readdirplus2, but the addon directory interface exposes only size and a converted timestamp (which can substitute creation time). It does not expose the raw stat properties. Do not substitute this timestamp for raw modification time, or silently reuse stale validation results.
+- Retain full validation and per-volume read-open checks until a safe alternative is demonstrated. SMB stat operations also use the SMB implementation's critical section, so parallel callbacks are not assumed to reduce latency.
+- Add warm-index changed/missing continuation rejection and recovery coverage; current Linux CI pending.
+- Persistent index and first-listing optimization are subsequent milestones.
 
 ## Baseline
 - Kodi: `d686683a55d50e576dd282f53fb2bf9914931b38` (22 RC2).
