@@ -25,7 +25,13 @@ workflows:
           unset SDKROOT SDK_NAME SDK_VERSION PLATFORM_NAME IPHONEOS_DEPLOYMENT_TARGET MACOSX_DEPLOYMENT_TARGET
           unset CC CXX CPP CFLAGS CXXFLAGS CPPFLAGS LDFLAGS ARCHFLAGS CMAKE_OSX_SYSROOT
           unset PERL5LIB PERL_LOCAL_LIB_ROOT PERL_MM_OPT PERL_MB_OPT
-          export PATH="$(dirname "$(xcrun --sdk macosx --find clang)"):/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
+          # Apple's driver needs a native sysroot for ldid, whose Makefile
+          # invokes bare c++ without Kodi's normal native compiler flags.
+          export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/sbin"
+          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          printf '#include <cstdio>\nint main() { std::puts("native C++ OK"); }\n' > /tmp/rar-native-probe.cpp
+          c++ -std=c++11 /tmp/rar-native-probe.cpp -o /tmp/rar-native-cxx
+          /tmp/rar-native-cxx
           xcrun --sdk macosx --show-sdk-path
           printf 'int main(void) { return 0; }\n' > /tmp/rar-native-probe.c
           xcrun --sdk macosx clang /tmp/rar-native-probe.c -o /tmp/rar-native-probe
