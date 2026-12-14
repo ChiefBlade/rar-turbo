@@ -71,29 +71,29 @@ jobs:
           lib=$(find vfs.rar/build -name libunrarxlib.a -print -quit)
           test -n "$lib"
           g++ -std=c++17 -DRARDLL -DSILENT -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -DBUILD_KODI_ADDON -Ixbmc/xbmc/addons/kodi-dev-kit/include -Ivfs.rar/lib/UnrarXLib -Ivfs.rar/src tests/rar_fixture.cpp "$lib" -pthread -o /tmp/rar-fixture-test
-          first=$(find /tmp/rar-fixtures -name 'stored.part*.rar' | sort | head -1)
+          first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'stored.part*.rar' | sort | head -1)
           test -n "$first"
           /tmp/rar-fixture-test "$first" /tmp/rar-fixtures/movie.bin accept
-          first=$(find /tmp/rar-fixtures -name 'compressed.rar' | head -1)
+          first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'compressed.rar' | head -1)
           test -n "$first"
           /tmp/rar-fixture-test "$first" /tmp/rar-fixtures/compressible/movie.bin reject
           /tmp/rar-fixture-test /tmp/rar-fixtures/legacy.rar /tmp/rar-fixtures/movie.bin accept
           /tmp/rar-fixture-test /tmp/rar-fixtures/damaged/legacy.rar /tmp/rar-fixtures/movie.bin reject
-          first=$(find /tmp/rar-fixtures -name 'multi.part*.rar' | sort | head -1)
+          first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'multi.part*.rar' | sort | head -1)
           test -n "$first"
           /tmp/rar-fixture-test "$first" /tmp/rar-fixtures/movie.bin reject
           g++ -std=c++17 -DRARDLL -DSILENT -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -DBUILD_KODI_ADDON -Ixbmc/xbmc/addons/kodi-dev-kit/include -Ivfs.rar/lib/UnrarXLib -Ivfs.rar/src tests/vfs_lifecycle.cpp vfs.rar/src/RarControl.cpp vfs.rar/src/RarFile.cpp vfs.rar/src/RarExtractThread.cpp vfs.rar/src/RarManager.cpp vfs.rar/src/RarPassword.cpp "$lib" -ltinyxml -pthread -o /tmp/vfs-lifecycle
-          first=$(find /tmp/rar-fixtures -name 'stored.part*.rar' | sort | head -1)
+          first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'stored.part*.rar' | sort | head -1)
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin accept
           /tmp/vfs-lifecycle /tmp/rar-fixtures/legacy.rar /tmp/rar-fixtures/movie.bin accept
           RAR_TEST_SMALL_STACK=1 /tmp/vfs-lifecycle /tmp/rar-fixtures/long/legacy.rar /tmp/rar-fixtures/long/movie.bin accept
           first=$(find /tmp/rar-fixtures/long -name 'stored.part*.rar' | sort | head -1)
           test -n "$first"
           RAR_TEST_SMALL_STACK=1 /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/long/movie.bin accept
-          first=$(find /tmp/rar-fixtures -name 'compressed.rar' | head -1)
+          first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'compressed.rar' | head -1)
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/compressible/movie.bin reject
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/compressible/movie.bin extract
-          first=$(find /tmp/rar-fixtures -name 'multi.part*.rar' | sort | head -1)
+          first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'multi.part*.rar' | sort | head -1)
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback-probe | tee /tmp/patched-probe.log
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/volume_index.cpp -o /tmp/volume-index
@@ -109,7 +109,7 @@ jobs:
           cmake --build vfs.rar/build -j2
           lib=$(find vfs.rar/build -name libunrarxlib.a -print -quit)
           g++ -std=c++17 -DRARDLL -DSILENT -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -DBUILD_KODI_ADDON -Ixbmc/xbmc/addons/kodi-dev-kit/include -Ivfs.rar/lib/UnrarXLib -Ivfs.rar/src tests/vfs_lifecycle.cpp vfs.rar/src/RarControl.cpp vfs.rar/src/RarFile.cpp vfs.rar/src/RarExtractThread.cpp vfs.rar/src/RarManager.cpp vfs.rar/src/RarPassword.cpp "$lib" -ltinyxml -pthread -o /tmp/vfs-upstream
-          first=$(find /tmp/rar-fixtures -name 'multi.part*.rar' | sort | head -1)
+          first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'multi.part*.rar' | sort | head -1)
           /tmp/vfs-upstream "$first" /tmp/rar-fixtures/movie.bin fallback
           /tmp/vfs-upstream "$first" /tmp/rar-fixtures/movie.bin fallback-probe | tee /tmp/upstream-probe.log
           grep "^Fallback probe:" /tmp/patched-probe.log > /tmp/patched-result
