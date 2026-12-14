@@ -53,6 +53,21 @@ replace("lib/UnrarXLib/dll.cpp", """    FileHeader *hd=&Data->Arc.FileHead;
     if (Data->OpenMode==RAR_OM_LIST && hd->SplitBefore)""")
 
 
+# Replace recursive continuation traversal with a loop. The observer adds
+# stack usage to each header read, which can exhaust iOS worker stacks.
+p = root / "lib/UnrarXLib/dll.cpp"
+s = p.read_text()
+start = s.index("int PASCAL RARReadHeaderEx(HANDLE hArcData,struct RARHeaderDataEx *D)")
+end = s.index("\nint PASCAL ProcessFile(", start)
+body = s[start:end]
+assert body.count("return RARReadHeaderEx(hArcData,D);") == 2
+body = body.replace("    if ((Data->HeaderSize=", "    for (;;)\n    {\n    if ((Data->HeaderSize=", 1)
+body = body.replace("return RARReadHeaderEx(hArcData,D);", "continue;")
+assert body.count("    D->DirTarget=hd->DirTarget;") == 1
+body = body.replace("    D->DirTarget=hd->DirTarget;", "    D->DirTarget=hd->DirTarget;\n    break;\n    }")
+s = s[:start] + body + s[end:]
+p.write_text(s)
+
 replace("src/RarControl.h", '#include "rar.hpp"', '#include "rar.hpp"\n#include "VolumeCollector.h"\n#include "KodiVolumeBackend.h"')
 replace("src/RarControl.h", "bool ArchiveList(std::vector<RARHeaderDataEx>& list);", """bool ArchiveList(std::vector<RARHeaderDataEx>& list);
   rarturbo::VolumeCollector m_turboCollector;""")
