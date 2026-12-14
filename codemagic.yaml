@@ -6,6 +6,9 @@ workflows:
     max_build_duration: 60
     environment:
       xcode: '16.4'
+    cache:
+      cache_paths:
+        - $HOME/.rar-turbo-cache-v1
     scripts:
       - name: Validate toolchain
         script: |
@@ -19,7 +22,6 @@ workflows:
       - name: Compile optimized addon
         script: |
           set -euo pipefail
-          # First run is deliberately cold; native cache omits symlinks.
           # Codemagic may export iOS SDK settings globally. Kodi builds
           # native macOS tools first, then configures the iOS cross compiler.
           unset SDKROOT SDK_NAME SDK_VERSION PLATFORM_NAME IPHONEOS_DEPLOYMENT_TARGET MACOSX_DEPLOYMENT_TARGET
@@ -45,7 +47,37 @@ workflows:
           /usr/bin/c++ -std=c++11 /tmp/rar-native-probe.cpp -o /tmp/rar-native-cxx
           /tmp/rar-native-cxx
           /usr/bin/perl -MConfig -e 'print "$Config{archlib}\n"'
-          DEPENDS_CACHE_HIT=false bash scripts/build-ios-turbo.sh
+          # Archive the prefix to preserve symlinks (Codemagic cache does not).
+          cache="$HOME/.rar-turbo-cache-v1"
+          prefix=/Users/Shared/xbmc-depends
+          mkdir -p "$cache"
+          key="$({ uname -m; uname -r; sw_vers; xcodebuild -version; xcode-select -p; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk macosx --show-sdk-version; shasum -a 256 scripts/build-ios-turbo.sh codemagic.yaml; } | shasum -a 256 | cut -d ' ' -f1)"
+          export DEPENDS_CACHE_HIT=false
+          if [[ -f "$cache/key" && "$(cat "$cache/key")" == "$key" && -s "$cache/depends.tar.gz" && -s "$cache/depends.sha256" ]] &&
+             (cd "$cache" && shasum -a 256 -c depends.sha256); then
+            mkdir -p "$prefix"
+            if tar -xzf "$cache/depends.tar.gz" -C "$prefix" &&
+               (cd "$prefix" && shasum -a 256 -c .rar-turbo-depends.sha256 >/dev/null); then
+              export DEPENDS_CACHE_HIT=true
+              echo "Codemagic dependency cache verified"
+            else
+              echo "Cache restore failed; rebuilding dependencies"
+              rm -rf "$prefix"
+            fi
+          fi
+          bash scripts/build-ios-turbo.sh
+          if [[ "$DEPENDS_CACHE_HIT" != true ]]; then
+            rm -f "$cache/key" "$cache/depends.sha256" "$cache/depends.tar.gz"
+            tar -czf "$cache/depends.tar.gz" -C "$prefix" .
+            if [[ "$(stat -f %z "$cache/depends.tar.gz")" -lt 2900000000 ]]; then
+              (cd "$cache" && shasum -a 256 depends.tar.gz > depends.sha256)
+              printf '%s\n' "$key" > "$cache/key"
+              du -sh "$cache"
+            else
+              echo "Cache exceeds personal-account budget; discarding"
+              rm -f "$cache/depends.tar.gz"
+            fi
+          fi
       - name: Inspect optimized binary
         script: |
           set -euo pipefail
