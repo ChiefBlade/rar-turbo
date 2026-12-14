@@ -16,7 +16,7 @@ mkdir -p "$work/definitions/vfs.rar"
 git clone --no-checkout https://github.com/xbmc/vfs.rar.git "$work/vfs.rar"
 git -C "$work/vfs.rar" checkout --detach "$RAR_REV"
 python3 "$repo_root/scripts/apply-volume-observer.py" "$work/vfs.rar"
-printf 'vfs.rar %s\n' "$work/vfs.rar" > "$work/definitions/vfs.rar/vfs.rar.txt"
+printf 'vfs.rar file://%s\n' "$work/vfs.rar" > "$work/definitions/vfs.rar/vfs.rar.txt"
 cd "$work/kodi/tools/depends"
 ./bootstrap
 ./configure --host=aarch64-apple-darwin --with-platform=ios
