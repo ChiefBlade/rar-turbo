@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <pthread.h>
 #include <atomic>
+#include <chrono>
 static std::atomic<size_t> opens{0},activated{0},stats{0};
 static bool unpack=false;
 static FILE* AsFile(void* f){return static_cast<FILE*>(f);}
@@ -131,6 +132,46 @@ static int run(int argc,char** argv)
   assert(h && activated==(fallback?0:2) && api.get_position(&vfs,h)==0);
   std::cout << "Warm open: " << opens-before << " opens, " << stats-statBefore << " stat calls\n";
   assert(api.close(&vfs,h));
+  // An existing index must not hide a changed or missing continuation volume.
+  // Local fixture changes are restored before subsequent regression runs.
+  if (!fallback)
+  {
+    auto indexPath=std::filesystem::path(argv[1]);
+    auto dir=indexPath.parent_path();
+    std::filesystem::path continuation;
+    const auto name=indexPath.filename().string();
+    for (const auto& entry : std::filesystem::directory_iterator(dir))
+    {
+      const auto candidate=entry.path().filename().string();
+      if (entry.path()!=indexPath &&
+          ((name=="legacy.rar" && candidate=="legacy.r00") ||
+           (name.rfind("stored.part",0)==0 && candidate.rfind("stored.part",0)==0 &&
+            entry.path().extension()==".rar")))
+      {
+        continuation=entry.path();
+        break;
+      }
+    }
+    assert(!continuation.empty());
+    const auto originalTime=std::filesystem::last_write_time(continuation);
+    const auto activeBefore=activated.load();
+    std::filesystem::last_write_time(continuation,originalTime-std::chrono::seconds(120));
+    auto changed=api.open(&vfs,&url);
+    assert(activated==activeBefore);
+    if(changed) assert(api.close(&vfs,changed));
+    std::filesystem::last_write_time(continuation,originalTime);
+    auto moved=continuation;
+    moved += ".test-missing";
+    std::filesystem::rename(continuation,moved);
+    auto missing=api.open(&vfs,&url);
+    assert(activated==activeBefore);
+    if(missing) assert(api.close(&vfs,missing));
+    std::filesystem::rename(moved,continuation);
+    auto restored=api.open(&vfs,&url);
+    assert(restored && activated==activeBefore+1);
+    assert(api.close(&vfs,restored));
+    std::cout<<"Warm index changed/missing volume rejection and recovery passed\n";
+  }
   addon.DisconnectAll();
   if(fallback) std::cout<<"Fallback sequential byte comparison and reopen passed\n";
   else std::cout<<"VFS lifecycle passed: open, seek, read, length, position, EOF, close, reopen\n";
