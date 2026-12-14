@@ -53,6 +53,15 @@ jobs:
           test -f legacy.rar
           test -f legacy.r00
           rar t legacy.rar
+          mkdir -p long
+          python3 -c 'import random; open("long/movie.bin","wb").write(random.Random(321).randbytes(58*64000))'
+          python3 "$GITHUB_WORKSPACE/tests/make_legacy_fixture.py" long/movie.bin long/legacy.rar
+          test "$(find long -name 'legacy.r[0-9][0-9]' | wc -l | tr -d ' ')" = 57
+          rar t long/legacy.rar
+          rar a -m0 -v64k -ep long/stored.rar long/movie.bin
+          first=$(find long -name 'stored.part*.rar' | sort | head -1)
+          test -n "$first"
+          rar t "$first"
           mkdir damaged
           cp legacy.rar legacy.r[0-9][0-9] damaged/
           python3 -c 'from pathlib import Path; p=Path("damaged/legacy.r00"); b=bytearray(p.read_bytes()); b[7]^=255; p.write_bytes(b)'
@@ -77,6 +86,10 @@ jobs:
           first=$(find /tmp/rar-fixtures -name 'stored.part*.rar' | sort | head -1)
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin accept
           /tmp/vfs-lifecycle /tmp/rar-fixtures/legacy.rar /tmp/rar-fixtures/movie.bin accept
+          RAR_TEST_SMALL_STACK=1 /tmp/vfs-lifecycle /tmp/rar-fixtures/long/legacy.rar /tmp/rar-fixtures/long/movie.bin accept
+          first=$(find /tmp/rar-fixtures/long -name 'stored.part*.rar' | sort | head -1)
+          test -n "$first"
+          RAR_TEST_SMALL_STACK=1 /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/long/movie.bin accept
           first=$(find /tmp/rar-fixtures -name 'compressed.rar' | head -1)
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/compressible/movie.bin reject
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/compressible/movie.bin extract
