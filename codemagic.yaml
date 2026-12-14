@@ -102,6 +102,8 @@ workflows:
           grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' binary-inspection.txt
           strings vfs.rar.22.0.5.dylib > binary-strings.txt
           grep -F 'RAR Turbo: indexed reader active' binary-strings.txt
+          grep -F 'RAR Turbo: validation checked=' binary-strings.txt
+          grep -F 'RAR Turbo: Stat begin' binary-strings.txt
           rm binary-strings.txt
       - name: Collect source and licenses
         script: |
@@ -117,6 +119,6 @@ workflows:
           python3 scripts/apply-volume-observer.py baseline-source
           git -C baseline-source diff > turbo-output/upstream.patch
           tar --exclude=.git -czf turbo-output/vfs.rar-patched-source.tar.gz -C baseline-source .
-          printf '%s\n' 'Kodi: d686683a55d50e576dd282f53fb2bf9914931b38' 'vfs.rar: 76c0bc985b58d72dc541428a8b2918efc8b26d0a' 'Experimental RAR Turbo 22.0.5.2; upstream ABI version retained; unsigned, not an installable IPA.' > turbo-output/BUILD-SOURCE.txt
+          printf '%s\n' 'Kodi: d686683a55d50e576dd282f53fb2bf9914931b38' 'vfs.rar: 76c0bc985b58d72dc541428a8b2918efc8b26d0a' 'Experimental RAR Turbo 22.0.5.3-diagnostic; upstream ABI version retained; unsigned, not an installable IPA.' > turbo-output/BUILD-SOURCE.txt
     artifacts:
       - turbo-output/**
