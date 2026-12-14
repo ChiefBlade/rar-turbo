@@ -20,6 +20,17 @@ workflows:
         script: |
           set -euo pipefail
           # First run is deliberately cold; native cache omits symlinks.
+          # Codemagic may export iOS SDK settings globally. Kodi builds
+          # native macOS tools first, then configures the iOS cross compiler.
+          unset SDKROOT SDK_NAME SDK_VERSION PLATFORM_NAME IPHONEOS_DEPLOYMENT_TARGET MACOSX_DEPLOYMENT_TARGET
+          unset CC CXX CPP CFLAGS CXXFLAGS CPPFLAGS LDFLAGS ARCHFLAGS CMAKE_OSX_SYSROOT
+          unset PERL5LIB PERL_LOCAL_LIB_ROOT PERL_MM_OPT PERL_MB_OPT
+          export PATH="$(dirname "$(xcrun --sdk macosx --find clang)"):/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
+          xcrun --sdk macosx --show-sdk-path
+          printf 'int main(void) { return 0; }\n' > /tmp/rar-native-probe.c
+          xcrun --sdk macosx clang /tmp/rar-native-probe.c -o /tmp/rar-native-probe
+          /tmp/rar-native-probe
+          /usr/bin/perl -MConfig -e 'print "$Config{archlib}\n"'
           DEPENDS_CACHE_HIT=false bash scripts/build-ios-turbo.sh
       - name: Inspect optimized binary
         script: |
