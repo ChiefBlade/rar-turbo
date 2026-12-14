@@ -1,0 +1,65 @@
+# Manual builds only. No signing, publishing or paid machine selection.
+workflows:
+  rar-turbo-ios:
+    name: RAR Turbo iOS ARM64
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: '16.4'
+    scripts:
+      - name: Validate toolchain
+        script: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          test "$(xcrun --sdk iphoneos --show-sdk-version)" = 18.5
+          bash -n scripts/build-ios-turbo.sh
+          command -v autoconf automake cmake pkg-config python3
+          df -h
+      - name: Compile optimized addon
+        script: |
+          set -euo pipefail
+          # First run is deliberately cold; native cache omits symlinks.
+          DEPENDS_CACHE_HIT=false bash scripts/build-ios-turbo.sh
+      - name: Inspect optimized binary
+        script: |
+          set -euo pipefail
+          root="${TMPDIR:-/tmp}"
+          binary="$(find "$root" -path '*/kodi/addons/vfs.rar/vfs.rar.22.0.5.dylib' -type f -print -quit)"
+          test -n "$binary"
+          mkdir -p turbo-output
+          cp "$binary" turbo-output/
+          cp "$(dirname "$binary")/addon.xml" turbo-output/
+          cd turbo-output
+          {
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+            file vfs.rar.22.0.5.dylib
+            lipo -info vfs.rar.22.0.5.dylib
+            xcrun vtool -show-build vfs.rar.22.0.5.dylib
+            otool -L vfs.rar.22.0.5.dylib
+            otool -D vfs.rar.22.0.5.dylib
+            shasum -a 256 vfs.rar.22.0.5.dylib
+          } | tee binary-inspection.txt
+          test "$(lipo -archs vfs.rar.22.0.5.dylib)" = arm64
+          grep -Eq 'platform[[:space:]]+IOS([[:space:]]|$)' binary-inspection.txt
+          strings vfs.rar.22.0.5.dylib > binary-strings.txt
+          grep -F 'RAR Turbo: indexed reader active' binary-strings.txt
+          rm binary-strings.txt
+      - name: Collect source and licenses
+        script: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/xbmc/vfs.rar.git baseline-source
+          git -C baseline-source checkout --detach 76c0bc985b58d72dc541428a8b2918efc8b26d0a
+          git -C baseline-source archive --format=tar.gz --output="$CM_BUILD_DIR/turbo-output/vfs.rar-source.tar.gz" HEAD
+          cp baseline-source/LICENSE.md turbo-output/LICENSE.md
+          cp baseline-source/lib/UnrarXLib/license.txt turbo-output/UnRAR-license.txt
+          cp scripts/build-ios-turbo.sh scripts/apply-volume-observer.py turbo-output/
+          cp -R src turbo-output/
+          git rev-parse HEAD > turbo-output/TURBO-REVISION.txt
+          python3 scripts/apply-volume-observer.py baseline-source
+          git -C baseline-source diff > turbo-output/upstream.patch
+          tar --exclude=.git -czf turbo-output/vfs.rar-patched-source.tar.gz -C baseline-source .
+          printf '%s\n' 'Kodi: d686683a55d50e576dd282f53fb2bf9914931b38' 'vfs.rar: 76c0bc985b58d72dc541428a8b2918efc8b26d0a' 'Experimental RAR Turbo 22.0.5.1; upstream ABI version retained; unsigned, not an installable IPA.' > turbo-output/BUILD-SOURCE.txt
+    artifacts:
+      - turbo-output/**
