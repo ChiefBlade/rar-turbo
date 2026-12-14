@@ -27,15 +27,23 @@ workflows:
           unset PERL5LIB PERL_LOCAL_LIB_ROOT PERL_MM_OPT PERL_MB_OPT
           # Apple's driver needs a native sysroot for ldid, whose Makefile
           # invokes bare c++ without Kodi's normal native compiler flags.
-          export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/sbin"
+          export PATH="/opt/homebrew/opt/m4/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin"
           export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
           printf '#include <cstdio>\nint main() { std::puts("native C++ OK"); }\n' > /tmp/rar-native-probe.cpp
-          c++ -std=c++11 /tmp/rar-native-probe.cpp -o /tmp/rar-native-cxx
+          /usr/bin/c++ -std=c++11 /tmp/rar-native-probe.cpp -o /tmp/rar-native-cxx
           /tmp/rar-native-cxx
           xcrun --sdk macosx --show-sdk-path
           printf 'int main(void) { return 0; }\n' > /tmp/rar-native-probe.c
           xcrun --sdk macosx clang /tmp/rar-native-probe.c -o /tmp/rar-native-probe
           /tmp/rar-native-probe
+          /usr/bin/perl -MConfig -e 'print "$Config{archlib}\n"'
+          # Do not export SDKROOT into recursive make: Kodi's Makefile.include
+          # assigns the target SDK and would otherwise export it to native tools.
+          unset SDKROOT
+          unset MAKEFLAGS MFLAGS MAKEOVERRIDES
+          m4 --version | head -n 1
+          /usr/bin/c++ -std=c++11 /tmp/rar-native-probe.cpp -o /tmp/rar-native-cxx
+          /tmp/rar-native-cxx
           /usr/bin/perl -MConfig -e 'print "$Config{archlib}\n"'
           DEPENDS_CACHE_HIT=false bash scripts/build-ios-turbo.sh
       - name: Inspect optimized binary
