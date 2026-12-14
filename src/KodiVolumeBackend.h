@@ -3,6 +3,7 @@
 #include "IndexedReader.h"
 #include <kodi/Filesystem.h>
 #include <memory>
+#include <chrono>
 
 namespace rarturbo
 {
@@ -11,10 +12,26 @@ class KodiVolumeBackend
 public:
   bool Validate(const VolumeIndex& index) const
   {
+    const auto start = std::chrono::steady_clock::now();
+    size_t checked = 0;
+    bool valid = true;
     for (const auto& e : index.Extents())
+    {
+      ++checked;
       if (!Matches(e))
-        return false;
-    return true;
+      {
+        valid = false;
+        break;
+      }
+    }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - start).count();
+    kodi::Log(ADDON_LOG_DEBUG,
+        "RAR Turbo: validation checked=%llu total=%llu elapsed_us=%lld valid=%d",
+        static_cast<unsigned long long>(checked),
+        static_cast<unsigned long long>(index.Extents().size()),
+        static_cast<long long>(elapsed), valid ? 1 : 0);
+    return valid;
   }
   int64_t ReadAt(const Extent& e, int64_t pos, uint8_t* out, size_t count)
   {
