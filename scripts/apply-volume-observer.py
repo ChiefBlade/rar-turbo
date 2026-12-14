@@ -149,4 +149,12 @@ replace("src/RarFile.cpp", "  if (ctx->m_file)\n    return ctx->m_file->Seek", "
     return ctx->m_turboReader->Seek(iFilePosition, iWhence);
   if (ctx->m_file)
     return ctx->m_file->Seek""")
+replace("src/RarFile.cpp", "  RARContext* ctx = static_cast<RARContext*>(Open(url));", """  kodiLog(ADDON_LOG_DEBUG, "RAR Turbo: Stat begin");
+  RARContext* ctx = static_cast<RARContext*>(Open(url));""")
+replace("src/RarFile.cpp", """    buffer.SetIsRegular(true);
+    Close(ctx);
+    errno = 0;""", """    buffer.SetIsRegular(true);
+    Close(ctx);
+    kodiLog(ADDON_LOG_DEBUG, "RAR Turbo: Stat end regular");
+    errno = 0;""")
 print("Experimental indexed reader integrated")
