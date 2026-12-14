@@ -9,10 +9,12 @@
 #include <cstdlib>
 #include <random>
 #include <filesystem>
-static size_t opens=0,activated=0,stats=0;
+#include <pthread.h>
+#include <atomic>
+static std::atomic<size_t> opens{0},activated{0},stats{0};
 static bool unpack=false;
 static FILE* AsFile(void* f){return static_cast<FILE*>(f);}
-int main(int argc,char** argv)
+static int run(int argc,char** argv)
 {
   assert(argc==4);
   unpack=std::string(argv[3])=="extract";
@@ -96,8 +98,8 @@ int main(int argc,char** argv)
   assert(api.get_length(&vfs,h)==int64_t(expected.size()));
   assert(api.get_position(&vfs,h)==0);
   assert(api.io_control_get_seek_possible(&vfs,h));
-  auto before=opens;
-  auto statBefore=stats;
+  auto before=opens.load();
+  auto statBefore=stats.load();
   if(probe)
   {
     auto position=api.seek(&vfs,h,-1,SEEK_END);
@@ -124,7 +126,7 @@ int main(int argc,char** argv)
   }
   assert(out==expected);
   assert(api.close(&vfs,h));
-  before=opens;statBefore=stats;
+  before=opens.load();statBefore=stats.load();
   h=api.open(&vfs,&url);
   assert(h && activated==(fallback?0:2) && api.get_position(&vfs,h)==0);
   std::cout << "Warm open: " << opens-before << " opens, " << stats-statBefore << " stat calls\n";
@@ -132,4 +134,25 @@ int main(int argc,char** argv)
   addon.DisconnectAll();
   if(fallback) std::cout<<"Fallback sequential byte comparison and reopen passed\n";
   else std::cout<<"VFS lifecycle passed: open, seek, read, length, position, EOF, close, reopen\n";
+  return 0;
+}
+
+int main(int argc,char** argv)
+{
+  if (!std::getenv("RAR_TEST_SMALL_STACK"))
+    return run(argc,argv);
+  struct Args { int argc; char** argv; int result; } args{argc,argv,-1};
+  pthread_attr_t attr;
+  assert(pthread_attr_init(&attr)==0);
+  assert(pthread_attr_setstacksize(&attr,512*1024)==0);
+  pthread_t thread;
+  std::cout << "Running VFS lifecycle with 512 KiB worker stack" << std::endl;
+  assert(pthread_create(&thread,&attr,[](void* p)->void* {
+    auto& a=*static_cast<Args*>(p);
+    a.result=run(a.argc,a.argv);
+    return nullptr;
+  },&args)==0);
+  assert(pthread_attr_destroy(&attr)==0);
+  assert(pthread_join(thread,nullptr)==0);
+  return args.result;
 }
