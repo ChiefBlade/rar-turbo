@@ -132,6 +132,17 @@ static int run(int argc,char** argv)
   assert(h && activated==(fallback?0:2) && api.get_position(&vfs,h)==0);
   std::cout << "Warm open: " << opens-before << " opens, " << stats-statBefore << " stat calls\n";
   assert(api.close(&vfs,h));
+  if (!fallback)
+  {
+    STAT_STRUCTURE metadata{};
+    const auto statStart=stats.load();
+    const auto openStart=opens.load();
+    const auto activeStart=activated.load();
+    assert(api.stat(&vfs,&url,&metadata)==0);
+    assert(metadata.isRegular && metadata.size==expected.size());
+    assert(stats-statStart==2 && opens==openStart && activated==activeStart);
+    std::cout<<"Warm Stat: 2 metadata calls, no reader activation\n";
+  }
   // An existing index must not hide a changed or missing continuation volume.
   // Local fixture changes are restored before subsequent regression runs.
   if (!fallback)
