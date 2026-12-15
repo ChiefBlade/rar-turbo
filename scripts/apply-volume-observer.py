@@ -70,7 +70,8 @@ p.write_text(s)
 
 replace("src/RarControl.h", '#include "rar.hpp"', '#include "rar.hpp"\n#include "VolumeCollector.h"\n#include "KodiVolumeBackend.h"')
 replace("src/RarControl.h", "bool ArchiveList(std::vector<RARHeaderDataEx>& list);", """bool ArchiveList(std::vector<RARHeaderDataEx>& list);
-  rarturbo::VolumeCollector m_turboCollector;""")
+  rarturbo::VolumeCollector m_turboCollector;
+  static void InvalidateTurboIndex(const std::string& archive);""")
 replace("src/RarControl.h", "  bool m_seekable = true;", """  bool m_seekable = true;
   std::unique_ptr<rarturbo::KodiReader> m_turboReader;""")
 replace("src/RarControl.cpp", "bool CRARControl::ArchiveList", """void RARTurboObserve(HANDLE handle, rarturbo::VolumeCollector* collector);
@@ -114,7 +115,16 @@ replace("src/RarManager.cpp", "void CRarManager::ClearCache(bool force)", """std
     return nullptr;
   rarturbo::KodiVolumeBackend backend;
   if (!backend.Validate(*index))
+  {
+    // Drop stale metadata as well as the persistent record. Do not retain
+    // a fabricated header list for the original fallback on later opens.
+    CRARControl::InvalidateTurboIndex(archive);
+    m_turboCollectors.erase(it);
+    auto cached=m_ExFiles.find(archive);
+    if (cached!=m_ExFiles.end() && cached->second.second.empty())
+      m_ExFiles.erase(cached);
     return nullptr;
+  }
   return std::unique_ptr<rarturbo::KodiReader>(
       new rarturbo::KodiReader(*index, std::move(backend)));
 }
@@ -298,6 +308,12 @@ void SaveTurboListing(const std::string& archive,const std::vector<RARHeaderData
   else
     kodi::vfs::DeleteFile(temporary);
 }
+}
+
+void CRARControl::InvalidateTurboIndex(const std::string& archive)
+{
+  const auto path=TurboCachePath(archive);
+  if (!path.empty()) kodi::vfs::DeleteFile(path);
 }
 
 bool CRARControl::ArchiveList(std::vector<RARHeaderDataEx>& list)
