@@ -243,7 +243,8 @@ bool LoadTurboListing(const std::string& archive, std::vector<RARHeaderDataEx>& 
     if (!SimpleName(e.volume)) return false;
     auto full=e;
     full.volume=parent+e.volume;
-    if (!rarturbo::KodiVolumeBackend::Matches(full)) return false;
+    // Listing needs only endpoint metadata; OpenTurbo checks every extent.
+    if ((i==0 || i+1==extents.size()) && !rarturbo::KodiVolumeBackend::Matches(full)) return false;
     candidate.Observe({full.volume,record->member,e.physical,e.length,e.volumeSize,
                        record->index.Size(),i!=0,i+1<extents.size(),true,e.modified});
   }
