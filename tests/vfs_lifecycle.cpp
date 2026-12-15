@@ -185,6 +185,29 @@ static int run(int argc,char** argv)
     assert(api.close(&vfs,restored));
     std::cout<<"Warm index changed/missing volume rejection and recovery passed\n";
 
+    // After clearing memory, corrupt the exact cache record for this archive.
+    uint64_t hash=14695981039346656037ULL;
+    for(unsigned char c:std::string(argv[1])) {hash^=c;hash*=1099511628211ULL;}
+    const auto cache=std::filesystem::path("/tmp/rar-fixtures/rarturbo-index")/
+        (std::to_string(hash)+".rti");
+    assert(std::filesystem::is_regular_file(cache));
+    addon.DisconnectAll();
+    {
+      std::ofstream damaged(cache,std::ios::binary|std::ios::trunc);
+      damaged<<"RTI1 damaged cache";
+      assert(damaged.good());
+    }
+    const auto rebuildOpens=opens.load(), rebuildActive=activated.load();
+    h=api.open(&vfs,&url);
+    assert(h && activated==rebuildActive+1);
+    assert(opens-rebuildOpens>1);
+    assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));
+    assert(api.read(&vfs,h,out.data(),1)==1 && out[0]==expected.back());
+    assert(api.close(&vfs,h));
+    assert(std::filesystem::file_size(cache)>32);
+    std::cout<<"Damaged persistent index rebuilt, end byte matches\n";
+
+
     // Drop the manager's RAM cache. The next open must load the on-disk index
     // and avoid opening archive volumes to reconstruct the listing.
     addon.DisconnectAll();
