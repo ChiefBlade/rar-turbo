@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../src/VolumeIndex.h"
+#include "../src/IndexCodec.h"
 #include <cassert>
 #include <iostream>
 using rarturbo::VolumeIndex;
@@ -50,5 +51,24 @@ int main()
   VolumeIndex single;
   assert(single.Append("a",0,10,10,false,false));
   assert(!single.Ready(10));
+  rarturbo::IndexRecord record{"a.rar","movie.bin",{}};
+  assert(record.index.Append("a.rar",100,5000000000LL,5000000100LL,false,true,123));
+  assert(record.index.Append("a.r00",40,20,70,true,false,124));
+  auto encoded=rarturbo::IndexCodec::Encode(record);
+  assert(!encoded.empty());
+  auto decoded=rarturbo::IndexCodec::Decode(encoded,"a.rar");
+  assert(decoded && decoded->member=="movie.bin" && decoded->index.Size()==5000000020LL);
+  assert(decoded->index.Locate(5000000000LL)->physical==40);
+  assert(rarturbo::IndexCodec::Encode(*decoded)==encoded);
+  assert(!rarturbo::IndexCodec::Decode(encoded,"other.rar"));
+  for(size_t n=0;n<encoded.size();++n)
+  {
+    assert(!rarturbo::IndexCodec::Decode(std::string_view(encoded).substr(0,n),"a.rar"));
+    auto damaged=encoded;
+    damaged[n]^=1;
+    assert(!rarturbo::IndexCodec::Decode(damaged,"a.rar"));
+  }
+  assert(!rarturbo::IndexCodec::Decode(encoded+"x","a.rar"));
+  std::cout<<"Persistent index codec roundtrip and corruption checks passed\n";
   std::cout << "Volume index boundary and rejection tests passed\n";
 }
