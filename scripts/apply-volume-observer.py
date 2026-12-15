@@ -286,13 +286,17 @@ void SaveTurboListing(const std::string& archive,const std::vector<RARHeaderData
   auto data=rarturbo::IndexCodec::Encode(record);
   const auto path=TurboCachePath(archive);
   if (data.empty() || path.empty()) return;
+  // Local profile cache: write a staging file before publishing.
+  // Cache operations run under the manager lock. A failed publish is harmless.
+  const auto temporary=path+".tmp";
   kodi::vfs::CFile file;
-  if (file.OpenFileForWrite(path,true))
-  {
-    if (file.Write(data.data(),data.size())==static_cast<ssize_t>(data.size()))
-      kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: persistent index saved");
-    file.Close();
-  }
+  if (!file.OpenFileForWrite(temporary,true)) return;
+  const bool complete=file.Write(data.data(),data.size())==static_cast<ssize_t>(data.size());
+  file.Close();
+  if (complete && kodi::vfs::RenameFile(temporary,path))
+    kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: persistent index saved");
+  else
+    kodi::vfs::DeleteFile(temporary);
 }
 }
 
