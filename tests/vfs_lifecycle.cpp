@@ -130,7 +130,8 @@ static int run(int argc,char** argv)
   before=opens.load();statBefore=stats.load();
   h=api.open(&vfs,&url);
   assert(h && activated==(fallback?0:2) && api.get_position(&vfs,h)==0);
-  std::cout << "Warm open: " << opens-before << " opens, " << stats-statBefore << " stat calls\n";
+  const auto warmStatCount=stats-statBefore;
+  std::cout << "Warm open: " << opens-before << " opens, " << warmStatCount << " stat calls\n";
   assert(api.close(&vfs,h));
   if (!fallback)
   {
@@ -188,10 +189,12 @@ static int run(int argc,char** argv)
     addon.DisconnectAll();
     const auto restoredActive=activated.load();
     const auto restoredOpens=opens.load();
+    const auto restoredStats=stats.load();
     h=api.open(&vfs,&url);
     assert(h && activated==restoredActive+1);
     // One local index file open, no archive volume opens before the read.
     assert(opens-restoredOpens==1);
+    assert(stats-restoredStats==warmStatCount+2);
     assert(api.get_length(&vfs,h)==int64_t(expected.size()));
     assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));
     assert(api.read(&vfs,h,out.data(),1)==1 && out[0]==expected.back());
