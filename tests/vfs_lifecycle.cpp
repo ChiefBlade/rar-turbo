@@ -39,6 +39,7 @@ static int run(int argc,char** argv)
   fs.open_file_for_write=[](void*,const char* path,bool overwrite)->void*{return fopen(path,overwrite?"wb":"ab");};
   fs.write_file=[](void*,void* f,const void* p,size_t n)->ssize_t{return fwrite(p,1,n,AsFile(f));};
   fs.flush_file=[](void*,void* f){fflush(AsFile(f));};
+  fs.rename_file=[](void*,const char* from,const char* to){return std::rename(from,to)==0;};
   fs.delete_file=[](void*,const char* p){return std::remove(p)==0;};
   fs.directory_exists=[](void*,const char* p){return std::filesystem::is_directory(p);};
   fs.create_directory=[](void*,const char* p){return std::filesystem::create_directories(p)||std::filesystem::is_directory(p);};
