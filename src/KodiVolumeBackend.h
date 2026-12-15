@@ -50,7 +50,6 @@ public:
       return -1;
     return m_file->Read(out,count);
   }
-private:
   static bool Matches(const Extent& e)
   {
     kodi::vfs::FileStatus status;
@@ -58,6 +57,7 @@ private:
            status.GetSize()==static_cast<uint64_t>(e.volumeSize) &&
            static_cast<int64_t>(status.GetModificationTime())==e.modified;
   }
+private:
   std::unique_ptr<kodi::vfs::CFile> m_file;
   std::string m_volume;
 };
