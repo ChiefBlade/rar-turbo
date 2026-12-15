@@ -182,6 +182,22 @@ static int run(int argc,char** argv)
     assert(restored && activated==activeBefore+1);
     assert(api.close(&vfs,restored));
     std::cout<<"Warm index changed/missing volume rejection and recovery passed\n";
+
+    // Drop the manager's RAM cache. The next open must load the on-disk index
+    // and avoid opening archive volumes to reconstruct the listing.
+    addon.DisconnectAll();
+    const auto restoredActive=activated.load();
+    const auto restoredOpens=opens.load();
+    h=api.open(&vfs,&url);
+    assert(h && activated==restoredActive+1);
+    // One local index file open, no archive volume opens before the read.
+    assert(opens-restoredOpens==1);
+    assert(api.get_length(&vfs,h)==int64_t(expected.size()));
+    assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));
+    assert(api.read(&vfs,h,out.data(),1)==1 && out[0]==expected.back());
+    assert(api.close(&vfs,h));
+    std::cout<<"Persistent index restored after RAM cache clear, end byte matches\n";
+
   }
   addon.DisconnectAll();
   if(fallback) std::cout<<"Fallback sequential byte comparison and reopen passed\n";
