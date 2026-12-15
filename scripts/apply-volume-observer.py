@@ -157,4 +157,38 @@ replace("src/RarFile.cpp", """    buffer.SetIsRegular(true);
     Close(ctx);
     kodiLog(ADDON_LOG_DEBUG, "RAR Turbo: Stat end regular");
     errno = 0;""")
+# Stat is a metadata query, not a promise that all continuation files can
+# be read. Use cached member metadata only for an already collected index,
+# after checking the first and last volume. Open still validates every extent.
+replace("src/RarManager.h", "  void ClearCache(bool force=false);", """  bool StatTurbo(const std::string& archive, const std::string& member, int64_t size);
+  void ClearCache(bool force=false);""")
+replace("src/RarManager.cpp", "void CRarManager::ClearCache(bool force)", """bool CRarManager::StatTurbo(const std::string& archive, const std::string& member, int64_t size)
+{
+  std::unique_lock<std::recursive_mutex> lock(m_lock);
+  auto it = m_turboCollectors.find(archive);
+  if (it == m_turboCollectors.end())
+    return false;
+  auto index = it->second.Finish(true, member, size);
+  if (!index)
+    return false;
+  return rarturbo::KodiVolumeBackend::Matches(index->Extents().front()) &&
+         rarturbo::KodiVolumeBackend::Matches(index->Extents().back());
+}
+
+void CRarManager::ClearCache(bool force)""")
+replace("src/RarFile.cpp", """  kodiLog(ADDON_LOG_DEBUG, "RAR Turbo: Stat begin");
+  RARContext* ctx = static_cast<RARContext*>(Open(url));""", """  kodiLog(ADDON_LOG_DEBUG, "RAR Turbo: Stat begin");
+  RARContext metadata(url);
+  kodi::vfs::CDirEntry item;
+  if (CRarManager::Get().GetFileInRar(metadata.GetPath(), metadata.m_pathinrar, item) &&
+      !item.IsFolder() &&
+      CRarManager::Get().StatTurbo(metadata.GetPath(), metadata.m_pathinrar, item.Size()))
+  {
+    buffer.SetSize(item.Size());
+    buffer.SetIsRegular(true);
+    kodiLog(ADDON_LOG_DEBUG, "RAR Turbo: Stat metadata only");
+    errno = 0;
+    return 0;
+  }
+  RARContext* ctx = static_cast<RARContext*>(Open(url));""")
 print("Experimental indexed reader integrated")
