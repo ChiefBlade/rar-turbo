@@ -1,0 +1,21 @@
+name: Library preindex unit tests
+on:
+  push:
+    paths:
+      - 'service.rarturbo.preindex/**'
+      - 'tests/test_preindex.py'
+      - '.github/workflows/library-preindex.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s tests -p test_preindex.py -v
+      - run: python -m compileall -q service.rarturbo.preindex
+      - run: python -c "import pathlib, xml.etree.ElementTree as ET; [ET.parse(p) for p in pathlib.Path('service.rarturbo.preindex').rglob('*.xml')]"
