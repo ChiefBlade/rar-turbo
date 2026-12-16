@@ -116,6 +116,56 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(self.settings["enabled"])
         self.assertIn("2/5", self.dialog.ok.call_args[0][1])
 
+    def test_limit_is_bounded_and_reported(self):
+        from unittest.mock import patch, Mock
+        self.addon.getSettingInt = Mock(return_value=25)
+        self.assertEqual(self.service.test_limit(),25)
+        stats = {"attempted":2,"listed":2,"empty_or_failed":0,"created":2,"updated":0,
+                 "existing":0,"no_matching_record":0,"unconfirmed":0,"skipped_existing":5}
+        with patch.object(self.service, "prewarm", return_value=dict(stats)) as mocked:
+            self.service.run_pass(True)
+            self.assertEqual(mocked.call_args.kwargs["max_archives"],25)
+        self.assertIn("2/25",self.dialog.ok.call_args[0][1])
+        for bad in (0,101,-5,7,True,"25"):
+            self.addon.getSettingInt.return_value=bad
+            self.assertEqual(self.service.test_limit(),5)
+
+    def test_progress_lifecycle_and_playback(self):
+        from unittest.mock import Mock
+        progress_dialog = Mock()
+        self.service.xbmcgui.DialogProgressBG = Mock(return_value=progress_dialog)
+        progress = self.service.TestProgress(10)
+        progress.update("starting", {"attempted":2,"skipped_existing":5,"created":2})
+        self.assertEqual(progress_dialog.update.call_args.args,
+                         (20,"RAR Turbo Preindex","Archive 3/10 | Skipped 5 | New 2"))
+        self.player.isPlaying.return_value=True
+        progress.update("completed", {"attempted":3})
+        progress_dialog.close.assert_called_once()
+        self.assertIsNone(progress.dialog)
+        self.player.isPlaying.return_value=False
+        progress.update("completed", {"attempted":3})
+        self.assertEqual(progress_dialog.update.call_args.args[0],30)
+        progress.close()
+        self.assertEqual(progress_dialog.close.call_count,2)
+
+    def test_progress_failure_does_not_break_pass(self):
+        from unittest.mock import Mock
+        self.settings["show_progress"]=True
+        self.service.xbmcgui.DialogProgressBG=Mock(side_effect=RuntimeError("GUI unavailable"))
+        self.service.run_pass(True)
+        self.assertFalse(self.settings["enabled"])
+        self.assertIn("2/5",self.dialog.ok.call_args[0][1])
+
+    def test_progress_closed_on_rpc_error(self):
+        from unittest.mock import Mock, patch
+        self.settings["show_progress"]=True
+        progress_dialog=Mock()
+        self.service.xbmcgui.DialogProgressBG=Mock(return_value=progress_dialog)
+        with patch.object(self.service,"prewarm",side_effect=RuntimeError("bad")):
+            self.service.run_pass(True)
+        progress_dialog.close.assert_called_once()
+        self.assertIn("failed",self.dialog.ok.call_args.args[1])
+
     def test_service_skip_only_in_limited_mode(self):
         from unittest.mock import patch
         self.settings["skip_existing"] = True
@@ -249,6 +299,18 @@ class SkipTests(unittest.TestCase):
                             max_archives=5, probe=probe, skip_existing=True)
             self.assertEqual(calls, [])
             self.assertEqual((third["skipped_existing"],third["attempted"]), (13,0))
+
+    def test_progress_order_and_counts(self):
+        events=[]
+        roots=[ROOT, OTHER]
+        with tempfile.TemporaryDirectory() as path:
+            probe=CacheProbe(path)
+            name,archive=cache_name(ROOT)
+            (Path(path)/name).write_bytes(ProbeTests.record(archive))
+            prewarm(self.make_rpc(roots),lambda _: ([],["x"]),
+                    lambda:True,lambda:True,probe=probe,skip_existing=True,
+                    progress=lambda phase,stats:events.append((phase,stats["attempted"],stats["skipped_existing"])))
+        self.assertEqual(events,[("skipped",0,1),("starting",0,1),("completed",1,1)])
 
     def test_unknown_or_invalid_are_not_skipped(self):
         with tempfile.TemporaryDirectory() as path:
