@@ -2,6 +2,7 @@
 """Opt-in prototype. Install on the isolated RAR Turbo instance only."""
 import xbmc
 import xbmcaddon
+import xbmcgui
 import xbmcvfs
 from indexer import prewarm
 
@@ -28,20 +29,65 @@ def delay():
     return not monitor.waitForAbort(2) and ready()
 
 
+def idle():
+    return not player.isPlaying() and not xbmc.getCondVisibility("Library.IsScanningVideo")
+
+
+def test_finished(stats):
+    """Stop the one-shot test before displaying its result."""
+    if monitor.abortRequested() or not enabled():
+        return
+    try:
+        stopped = bool(addon.setSettingBool("enabled", False))
+    except Exception:
+        stopped = False
+    if not stopped:
+        xbmc.log("RAR Turbo preindex: could not reset enable setting", xbmc.LOGWARNING)
+    # Do not pop a modal dialog over playback or a library scan.
+    while not monitor.abortRequested() and not idle():
+        if monitor.waitForAbort(5):
+            return
+    if monitor.abortRequested():
+        return
+    if stats is None:
+        message = "Test stopped: library query failed. See Kodi log."
+    else:
+        message = ("Test complete: {attempted}/5 archives attempted.\n"
+                   "Listed: {listed}. Empty or failed: {empty_or_failed}.\n"
+                   "Index creation must be checked in the Kodi log.").format(**stats)
+    if not stopped:
+        message += "\nAutomatic reset failed; turn off preindexing manually."
+    xbmcgui.Dialog().ok("RAR Turbo Preindex", message)
+    # Fail closed within this service instance even if the setting write failed.
+    while not stopped and enabled() and not monitor.abortRequested():
+        if monitor.waitForAbort(5):
+            return
+
+
+def run_pass(limited):
+    try:
+        stats = prewarm(xbmc.executeJSONRPC, xbmcvfs.listdir, ready, delay,
+                        max_archives=5 if limited else None)
+        xbmc.log("RAR Turbo preindex: attempted={attempted} listed={listed} "
+                 "empty_or_failed={empty_or_failed}".format(**stats), xbmc.LOGINFO)
+    except Exception:
+        stats = None
+        xbmc.log("RAR Turbo preindex: pass failed", xbmc.LOGWARNING)
+    if limited:
+        test_finished(stats)
+
+
 def main():
     while not monitor.abortRequested():
         if not enabled():
             if monitor.waitForAbort(10):
                 return
             continue
-        try:
-            stats = prewarm(xbmc.executeJSONRPC, xbmcvfs.listdir, ready, delay,
-                            max_archives=None if addon.getSettingBool("full_library") else 5)
-            xbmc.log("RAR Turbo preindex: attempted={attempted} listed={listed} "
-                     "empty_or_failed={empty_or_failed}".format(**stats), xbmc.LOGINFO)
-        except Exception:
-            xbmc.log("RAR Turbo preindex: pass failed", xbmc.LOGWARNING)
-        # Revisit the library periodically; do not loop tightly on failures.
+        limited = not addon.getSettingBool("full_library")
+        run_pass(limited)
+        if limited:
+            continue
+        # Full-library mode alone revisits the library after six hours.
         for _ in range(360):
             if monitor.waitForAbort(60):
                 return
