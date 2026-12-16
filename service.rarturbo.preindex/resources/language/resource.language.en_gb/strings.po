@@ -20,5 +20,13 @@ msgid "Process full library (experimental)"
 msgstr ""
 
 msgctxt "#30004"
-msgid "Off runs one test of up to five RAR archives, then turns itself off and shows a result dialog."
+msgid "Off runs one test of up to five archive listing attempts, then turns itself off and shows a result dialog."
+msgstr ""
+
+msgctxt "#30005"
+msgid "Test mode: skip existing index files"
+msgstr ""
+
+msgctxt "#30006"
+msgid "Skip matching local index records in limited mode and attempt up to five other archives. Skipped records are not checked against source volumes. Turn off to retest the first five. Full-library mode ignores this option."
 msgstr ""
