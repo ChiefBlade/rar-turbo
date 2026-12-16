@@ -56,6 +56,7 @@ def test_finished(stats):
         message = "Test stopped: library query failed. See Kodi log."
     else:
         message = ("Test complete: {attempted}/5 archives attempted.\n"
+                   "Existing skipped (not revalidated): {skipped_existing}.\n"
                    "Listed: {listed}. Empty or failed: {empty_or_failed}.\n"
                    "New: {created}. Updated: {updated}. Existing: {existing}.\n"
                    "No matching record: {no_matching_record}. Unconfirmed: {unconfirmed}.\n"
@@ -84,13 +85,17 @@ def cache_probe():
 def run_pass(limited):
     try:
         started = time.monotonic()
+        # Skip only in limited mode. Periodic full passes still visit every root.
+        skip = limited and addon.getSettingBool("skip_existing")
         stats = prewarm(xbmc.executeJSONRPC, xbmcvfs.listdir, ready, delay,
-                        max_archives=5 if limited else None, probe=cache_probe())
+                        max_archives=5 if limited else None, probe=cache_probe(),
+                        skip_existing=skip)
+        stats.setdefault("skipped_existing", 0)
         stats["seconds"] = time.monotonic() - started
         xbmc.log("RAR Turbo preindex: attempted={attempted} listed={listed} "
                  "empty_or_failed={empty_or_failed} created={created} updated={updated} "
                  "existing={existing} no_matching_record={no_matching_record} "
-                 "unconfirmed={unconfirmed} seconds={seconds:.3f}".format(**stats), xbmc.LOGINFO)
+                 "unconfirmed={unconfirmed} skipped_existing={skipped_existing} seconds={seconds:.3f}".format(**stats), xbmc.LOGINFO)
     except Exception:
         stats = None
         xbmc.log("RAR Turbo preindex: pass failed", xbmc.LOGWARNING)
