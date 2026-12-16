@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Read-only library discovery and serial VFS prewarming."""
 import json
+from cacheprobe import COUNTERS, classify
 from urllib.parse import unquote
 
 PAGE_SIZE = 200
@@ -59,22 +60,30 @@ def library_roots(rpc, ready):
             start = end
 
 
-def prewarm(rpc, listdir, ready, delay, max_archives=None):
+def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None):
     """One directory call per unique RAR root; no media opens or library writes."""
     stats = {"attempted": 0, "listed": 0, "empty_or_failed": 0}
+    if probe is not None:
+        stats.update(dict.fromkeys(COUNTERS, 0))
     for root in library_roots(rpc, ready):
         if not ready():
             break
         stats["attempted"] += 1
+        before = probe.snapshot(root) if probe is not None else None
+        listed = False
         try:
             folders, files = listdir(root)
             if folders or files:
                 stats["listed"] += 1
+                listed = True
             else:
                 stats["empty_or_failed"] += 1
         except Exception:
             # Paths and exception messages may contain credentials.
             stats["empty_or_failed"] += 1
+        if probe is not None:
+            outcome = classify(before, probe.snapshot(root)) if listed else "unconfirmed"
+            stats[outcome] += 1
         if max_archives is not None and stats["attempted"] >= max_archives:
             break
         if not delay():
