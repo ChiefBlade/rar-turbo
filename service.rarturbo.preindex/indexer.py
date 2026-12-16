@@ -60,16 +60,26 @@ def library_roots(rpc, ready):
             start = end
 
 
-def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None):
+def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_existing=False):
     """One directory call per unique RAR root; no media opens or library writes."""
     stats = {"attempted": 0, "listed": 0, "empty_or_failed": 0}
     if probe is not None:
         stats.update(dict.fromkeys(COUNTERS, 0))
+    if skip_existing:
+        if probe is None:
+            raise ValueError("Skipping requires a cache probe")
+        stats["skipped_existing"] = 0
     for root in library_roots(rpc, ready):
         if not ready():
             break
-        stats["attempted"] += 1
         before = probe.snapshot(root) if probe is not None else None
+        # Only skip optional prewarming. A matching RTI is not proof of fresh source volumes.
+        if skip_existing and before[0] == "valid":
+            stats["skipped_existing"] += 1
+            continue
+        if not ready():
+            break
+        stats["attempted"] += 1
         listed = False
         try:
             folders, files = listdir(root)
