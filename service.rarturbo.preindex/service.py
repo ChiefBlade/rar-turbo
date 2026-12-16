@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Opt-in prototype. Install on the isolated RAR Turbo instance only."""
+import os
+import time
 import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcvfs
 from indexer import prewarm
+from cacheprobe import CacheProbe
 
 addon = xbmcaddon.Addon()
 monitor = xbmc.Monitor()
@@ -54,7 +57,9 @@ def test_finished(stats):
     else:
         message = ("Test complete: {attempted}/5 archives attempted.\n"
                    "Listed: {listed}. Empty or failed: {empty_or_failed}.\n"
-                   "Index creation must be checked in the Kodi log.").format(**stats)
+                   "New: {created}. Updated: {updated}. Existing: {existing}.\n"
+                   "No matching record: {no_matching_record}. Unconfirmed: {unconfirmed}.\n"
+                   "Time: {seconds:.1f} s (including waits).").format(**stats)
     if not stopped:
         message += "\nAutomatic reset failed; turn off preindexing manually."
     xbmcgui.Dialog().ok("RAR Turbo Preindex", message)
@@ -64,12 +69,28 @@ def test_finished(stats):
             return
 
 
+def cache_probe():
+    try:
+        profile = xbmcaddon.Addon("vfs.rar").getAddonInfo("profile")
+        if profile:
+            local = xbmcvfs.translatePath(profile)
+            if local:
+                return CacheProbe(os.path.join(local, "rarturbo-index"))
+    except Exception:
+        pass
+    return CacheProbe(None)
+
+
 def run_pass(limited):
     try:
+        started = time.monotonic()
         stats = prewarm(xbmc.executeJSONRPC, xbmcvfs.listdir, ready, delay,
-                        max_archives=5 if limited else None)
+                        max_archives=5 if limited else None, probe=cache_probe())
+        stats["seconds"] = time.monotonic() - started
         xbmc.log("RAR Turbo preindex: attempted={attempted} listed={listed} "
-                 "empty_or_failed={empty_or_failed}".format(**stats), xbmc.LOGINFO)
+                 "empty_or_failed={empty_or_failed} created={created} updated={updated} "
+                 "existing={existing} no_matching_record={no_matching_record} "
+                 "unconfirmed={unconfirmed} seconds={seconds:.3f}".format(**stats), xbmc.LOGINFO)
     except Exception:
         stats = None
         xbmc.log("RAR Turbo preindex: pass failed", xbmc.LOGWARNING)
