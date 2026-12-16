@@ -103,17 +103,33 @@ class ServiceTests(unittest.TestCase):
             spec.loader.exec_module(self.service)
 
     def test_completion_disables_and_reports_real_counts(self):
-        self.service.test_finished({"attempted":5,"listed":4,"empty_or_failed":1,"created":2,"updated":1,"existing":1,"no_matching_record":0,"unconfirmed":1,"seconds":12.3})
+        self.service.test_finished({"attempted":5,"listed":4,"empty_or_failed":1,"created":2,"updated":1,"existing":1,"no_matching_record":0,"unconfirmed":1,"seconds":12.3,"skipped_existing":3})
         self.assertFalse(self.settings["enabled"])
         msg = self.dialog.ok.call_args[0][1]
         self.assertIn("5/5", msg)
         self.assertIn("Listed: 4", msg)
         self.assertIn("failed: 1", msg)
+        self.assertIn("skipped (not revalidated): 3", msg)
 
     def test_fewer_archives_reports_actual_count(self):
         self.service.run_pass(True)
         self.assertFalse(self.settings["enabled"])
         self.assertIn("2/5", self.dialog.ok.call_args[0][1])
+
+    def test_service_skip_only_in_limited_mode(self):
+        from unittest.mock import patch
+        self.settings["skip_existing"] = True
+        stats = {"attempted":0,"listed":0,"empty_or_failed":0,"created":0,"updated":0,
+                 "existing":0,"no_matching_record":0,"unconfirmed":0,"skipped_existing":5}
+        with patch.object(self.service, "prewarm", return_value=dict(stats)) as mocked:
+            self.service.run_pass(True)
+            self.assertTrue(mocked.call_args.kwargs["skip_existing"])
+            self.assertEqual(mocked.call_args.kwargs["max_archives"],5)
+        self.settings["enabled"] = True
+        with patch.object(self.service, "prewarm", return_value=dict(stats)) as mocked:
+            self.service.run_pass(False)
+            self.assertFalse(mocked.call_args.kwargs["skip_existing"])
+            self.assertIsNone(mocked.call_args.kwargs["max_archives"])
 
     def test_full_library_does_not_auto_disable(self):
         self.service.run_pass(False)
@@ -122,7 +138,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_cancel_no_false_completion(self):
         self.settings["enabled"] = False
-        self.service.test_finished({"attempted":1,"listed":1,"empty_or_failed":0,"created":0,"updated":0,"existing":1,"no_matching_record":0,"unconfirmed":0,"seconds":1.0})
+        self.service.test_finished({"attempted":1,"listed":1,"empty_or_failed":0,"created":0,"updated":0,"existing":1,"no_matching_record":0,"unconfirmed":0,"seconds":1.0,"skipped_existing":0})
         self.dialog.ok.assert_not_called()
 
     def test_query_failure_stops_and_reports(self):
@@ -132,13 +148,13 @@ class ServiceTests(unittest.TestCase):
 
     def test_shutdown_no_dialog(self):
         self.monitor.abortRequested.return_value = True
-        self.service.test_finished({"attempted":5,"listed":5,"empty_or_failed":0,"created":0,"updated":0,"existing":5,"no_matching_record":0,"unconfirmed":0,"seconds":2.0})
+        self.service.test_finished({"attempted":5,"listed":5,"empty_or_failed":0,"created":0,"updated":0,"existing":5,"no_matching_record":0,"unconfirmed":0,"seconds":2.0,"skipped_existing":0})
         self.dialog.ok.assert_not_called()
 
     def test_reset_failure_blocks_until_stop(self):
         self.addon.setSettingBool.side_effect = lambda *_: False
         self.monitor.waitForAbort.return_value = True
-        self.service.test_finished({"attempted":5,"listed":5,"empty_or_failed":0,"created":0,"updated":0,"existing":5,"no_matching_record":0,"unconfirmed":0,"seconds":2.0})
+        self.service.test_finished({"attempted":5,"listed":5,"empty_or_failed":0,"created":0,"updated":0,"existing":5,"no_matching_record":0,"unconfirmed":0,"seconds":2.0,"skipped_existing":0})
         self.assertIn("reset failed", self.dialog.ok.call_args[0][1])
         self.monitor.waitForAbort.assert_called_once_with(5)
 
@@ -190,6 +206,83 @@ class ProbeTests(unittest.TestCase):
             self.assertEqual(first["created"], 2)
             self.assertEqual(second["existing"], 2)
             self.assertEqual(second["created"], 0)
+
+class SkipTests(unittest.TestCase):
+    def make_rpc(self, roots):
+        def query(request):
+            r = json.loads(request)
+            key = {"VideoLibrary.GetMovies":"movies", "VideoLibrary.GetEpisodes":"episodes",
+                   "VideoLibrary.GetMusicVideos":"musicvideos"}[r["method"]]
+            items = roots if key == "movies" else []
+            start = r["params"]["limits"]["start"]
+            page = items[start:start+3]
+            return json.dumps({"result": {key:[{"file": x+"video.mkv"} for x in page],
+                              "limits":{"start":start,"end":start+len(page),"total":len(items)}}})
+        return query
+
+    def test_skip_and_progress_across_batches(self):
+        roots = [f"rar://smb%3a%2f%2fserver%2fmedia%2f{i}.rar/" for i in range(13)]
+        with tempfile.TemporaryDirectory() as path:
+            probe = CacheProbe(path)
+            calls = []
+            def put(root):
+                name, archive = cache_name(root)
+                (Path(path) / name).write_bytes(ProbeTests.record(archive))
+            for root in roots[:5]:
+                put(root)
+            def listing(root):
+                calls.append(root)
+                put(root)
+                return [], ["x"]
+            rpc = self.make_rpc(roots)
+            first = prewarm(rpc, listing, lambda: True, lambda: True,
+                            max_archives=5, probe=probe, skip_existing=True)
+            self.assertEqual(calls, roots[5:10])
+            self.assertEqual((first["skipped_existing"],first["attempted"],first["created"]), (5,5,5))
+            calls.clear()
+            second = prewarm(rpc, listing, lambda: True, lambda: True,
+                             max_archives=5, probe=probe, skip_existing=True)
+            self.assertEqual(calls, roots[10:])
+            self.assertEqual((second["skipped_existing"],second["attempted"],second["created"]), (10,3,3))
+            calls.clear()
+            third = prewarm(rpc, listing, lambda: True, lambda: True,
+                            max_archives=5, probe=probe, skip_existing=True)
+            self.assertEqual(calls, [])
+            self.assertEqual((third["skipped_existing"],third["attempted"]), (13,0))
+
+    def test_unknown_or_invalid_are_not_skipped(self):
+        with tempfile.TemporaryDirectory() as path:
+            probe = CacheProbe(path)
+            name, _ = cache_name(ROOT)
+            (Path(path) / name).write_bytes(b"bad")
+            for candidate in (CacheProbe(None), probe):
+                calls=[]
+                stats = prewarm(self.make_rpc([ROOT]), lambda root: (calls.append(root) or ([],["x"])),
+                                lambda: True, lambda: True, max_archives=5,
+                                probe=candidate, skip_existing=True)
+                self.assertEqual(calls,[ROOT])
+                self.assertEqual(stats["skipped_existing"],0)
+
+    def test_existing_can_be_retested(self):
+        with tempfile.TemporaryDirectory() as path:
+            probe=CacheProbe(path)
+            name, archive=cache_name(ROOT)
+            (Path(path)/name).write_bytes(ProbeTests.record(archive))
+            calls=[]
+            stats=prewarm(self.make_rpc([ROOT]),lambda root:(calls.append(root) or ([],["x"])),
+                          lambda:True,lambda:True,probe=probe,skip_existing=False)
+            self.assertEqual(calls,[ROOT])
+            self.assertEqual(stats["existing"],1)
+
+    def test_skipped_items_do_not_delay(self):
+        with tempfile.TemporaryDirectory() as path:
+            probe=CacheProbe(path)
+            name,archive=cache_name(ROOT)
+            (Path(path)/name).write_bytes(ProbeTests.record(archive))
+            stats=prewarm(self.make_rpc([ROOT]),lambda _: self.fail("listed skipped root"),
+                          lambda:True,lambda: self.fail("delayed skipped root"),
+                          probe=probe,skip_existing=True)
+            self.assertEqual(stats["skipped_existing"],1)
 
 if __name__ == "__main__":
     unittest.main()
