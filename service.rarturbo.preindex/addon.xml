@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<addon id="service.rarturbo.preindex" name="RAR Turbo Preindex" version="0.1.0" provider-name="RAR Turbo">
+  <requires><import addon="xbmc.python" version="3.0.0"/></requires>
+  <extension point="xbmc.service" library="service.py"/>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Optional RAR library prewarming</summary>
+    <description lang="en_GB">Experimental: lists RAR archives in the video library while idle on the isolated RAR Turbo installation.</description>
+    <platform>all</platform>
+    <license>GPL-2.0-or-later</license>
+  </extension>
+</addon>
