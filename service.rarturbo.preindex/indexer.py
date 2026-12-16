@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Read-only library discovery and serial VFS prewarming."""
+import json
+from urllib.parse import unquote
+
+PAGE_SIZE = 200
+LIBRARIES = (("VideoLibrary.GetMovies", "movies"),
+             ("VideoLibrary.GetEpisodes", "episodes"),
+             ("VideoLibrary.GetMusicVideos", "musicvideos"))
+
+
+def archive_root(path):
+    """Preserve Kodi's encoded archive identity; never reconstruct credentials."""
+    if not isinstance(path, str) or not path.lower().startswith("rar://"):
+        return None
+    host, sep, member = path[6:].partition("/")
+    if not sep or not host or not member or "|" in path:
+        return None
+    # Require a percent-encoded archive URL/path, not a nested VFS container.
+    source = unquote(host)
+    if not source.lower().endswith(".rar") or source.lower().startswith(("rar://", "zip://")):
+        return None
+    return path[:6] + host + "/"
+
+
+def library_roots(rpc, ready):
+    """Get bounded pages. Stop on errors, rather than treating failure as empty."""
+    seen = set()
+    for method, key in LIBRARIES:
+        start = 0
+        while ready():
+            response = json.loads(rpc(json.dumps({
+                "jsonrpc": "2.0", "id": 1, "method": method,
+                "params": {"properties": ["file"],
+                           "limits": {"start": start, "end": start + PAGE_SIZE},
+                           "sort": {"method": "file", "order": "ascending"}}
+            })))
+            result = response.get("result")
+            if not isinstance(result, dict):
+                raise RuntimeError("Library query failed")
+            items = result.get(key, [])
+            limits = result.get("limits", {})
+            end, total = limits.get("end"), limits.get("total")
+            if (not isinstance(items, list) or type(end) is not int or
+                    type(total) is not int or end < start or end > total or
+                    end - start != len(items)):
+                raise RuntimeError("Invalid library page")
+            for item in items:
+                if not ready():
+                    return
+                root = archive_root(item.get("file"))
+                if root and root not in seen:
+                    seen.add(root)
+                    yield root
+            if end >= total:
+                break
+            if end <= start:
+                raise RuntimeError("Library pagination stalled")
+            start = end
+
+
+def prewarm(rpc, listdir, ready, delay, max_archives=None):
+    """One directory call per unique RAR root; no media opens or library writes."""
+    stats = {"attempted": 0, "listed": 0, "empty_or_failed": 0}
+    for root in library_roots(rpc, ready):
+        if not ready():
+            break
+        stats["attempted"] += 1
+        try:
+            folders, files = listdir(root)
+            if folders or files:
+                stats["listed"] += 1
+            else:
+                stats["empty_or_failed"] += 1
+        except Exception:
+            # Paths and exception messages may contain credentials.
+            stats["empty_or_failed"] += 1
+        if max_archives is not None and stats["attempted"] >= max_archives:
+            break
+        if not delay():
+            break
+    return stats
