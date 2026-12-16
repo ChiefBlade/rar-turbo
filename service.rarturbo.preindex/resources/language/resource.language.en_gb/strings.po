@@ -20,7 +20,7 @@ msgid "Process full library (experimental)"
 msgstr ""
 
 msgctxt "#30004"
-msgid "Off runs one test of up to five archive listing attempts, then turns itself off and shows a result dialog."
+msgid "Off runs one test of the selected number of archive listing attempts, then turns itself off and shows a result dialog."
 msgstr ""
 
 msgctxt "#30005"
@@ -28,5 +28,21 @@ msgid "Test mode: skip existing index files"
 msgstr ""
 
 msgctxt "#30006"
-msgid "Skip matching local index records in limited mode and attempt up to five other archives. Skipped records are not checked against source volumes. Turn off to retest the first five. Full-library mode ignores this option."
+msgid "Skip matching local index records in limited mode and attempt the selected number of other archives. Skipped records are not checked against source volumes. Turn off to retest the first batch. Full-library mode ignores this option."
+msgstr ""
+
+msgctxt "#30007"
+msgid "Test mode: archive limit"
+msgstr ""
+
+msgctxt "#30008"
+msgid "Maximum listing attempts in one test (5 to 100). Skipped index files do not count toward this limit."
+msgstr ""
+
+msgctxt "#30009"
+msgid "Test mode: show progress"
+msgstr ""
+
+msgctxt "#30010"
+msgid "Show background progress during the test. To stop, turn off background preindexing."
 msgstr ""
