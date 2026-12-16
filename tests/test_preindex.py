@@ -5,6 +5,10 @@ import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "service.rarturbo.preindex"))
 from indexer import archive_root, library_roots, prewarm
+from cacheprobe import CacheProbe, cache_name, classify, record_digest
+import tempfile
+import struct
+import zlib
 
 ROOT = "rar://smb%3a%2f%2fserver%2fvideo%2fa.part01.rar/"
 OTHER = "rar://smb%3a%2f%2fserver%2fvideo%2fb.rar/"
@@ -99,7 +103,7 @@ class ServiceTests(unittest.TestCase):
             spec.loader.exec_module(self.service)
 
     def test_completion_disables_and_reports_real_counts(self):
-        self.service.test_finished({"attempted":5,"listed":4,"empty_or_failed":1})
+        self.service.test_finished({"attempted":5,"listed":4,"empty_or_failed":1,"created":2,"updated":1,"existing":1,"no_matching_record":0,"unconfirmed":1,"seconds":12.3})
         self.assertFalse(self.settings["enabled"])
         msg = self.dialog.ok.call_args[0][1]
         self.assertIn("5/5", msg)
@@ -118,7 +122,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_cancel_no_false_completion(self):
         self.settings["enabled"] = False
-        self.service.test_finished({"attempted":1,"listed":1,"empty_or_failed":0})
+        self.service.test_finished({"attempted":1,"listed":1,"empty_or_failed":0,"created":0,"updated":0,"existing":1,"no_matching_record":0,"unconfirmed":0,"seconds":1.0})
         self.dialog.ok.assert_not_called()
 
     def test_query_failure_stops_and_reports(self):
@@ -128,15 +132,64 @@ class ServiceTests(unittest.TestCase):
 
     def test_shutdown_no_dialog(self):
         self.monitor.abortRequested.return_value = True
-        self.service.test_finished({"attempted":5,"listed":5,"empty_or_failed":0})
+        self.service.test_finished({"attempted":5,"listed":5,"empty_or_failed":0,"created":0,"updated":0,"existing":5,"no_matching_record":0,"unconfirmed":0,"seconds":2.0})
         self.dialog.ok.assert_not_called()
 
     def test_reset_failure_blocks_until_stop(self):
         self.addon.setSettingBool.side_effect = lambda *_: False
         self.monitor.waitForAbort.return_value = True
-        self.service.test_finished({"attempted":5,"listed":5,"empty_or_failed":0})
+        self.service.test_finished({"attempted":5,"listed":5,"empty_or_failed":0,"created":0,"updated":0,"existing":5,"no_matching_record":0,"unconfirmed":0,"seconds":2.0})
         self.assertIn("reset failed", self.dialog.ok.call_args[0][1])
         self.monitor.waitForAbort.assert_called_once_with(5)
+
+class ProbeTests(unittest.TestCase):
+    @staticmethod
+    def record(name, extra=b"data"):
+        name = name.encode()
+        payload = b"RTI1" + struct.pack("<Q", len(name)) + name + extra
+        return payload + struct.pack("<Q", zlib.crc32(payload))
+
+    def test_hash_known_vector(self):
+        self.assertEqual(cache_name("rar://a/")[0], "12638187200555641996.rti")
+
+    def test_record_crc_and_name(self):
+        data = self.record("a.part01.rar")
+        self.assertIsNotNone(record_digest(data, "a.part01.rar"))
+        self.assertIsNone(record_digest(data, "other.rar"))
+        self.assertIsNone(record_digest(data[:-1]+b"x", "a.part01.rar"))
+        self.assertIsNone(record_digest(b"RTI1", "a.part01.rar"))
+
+    def test_observe_created_existing_updated(self):
+        with tempfile.TemporaryDirectory() as path:
+            probe = CacheProbe(path)
+            name, archive = cache_name(ROOT)
+            target = Path(path) / name
+            before = probe.snapshot(ROOT)
+            target.write_bytes(self.record(archive))
+            after = probe.snapshot(ROOT)
+            self.assertEqual(classify(before, after), "created")
+            self.assertEqual(classify(after, probe.snapshot(ROOT)), "existing")
+            target.write_bytes(self.record(archive, b"different"))
+            self.assertEqual(classify(after, probe.snapshot(ROOT)), "updated")
+            target.unlink()
+            self.assertEqual(classify(after, probe.snapshot(ROOT)), "no_matching_record")
+
+    def test_unknown_not_hit(self):
+        probe = CacheProbe(None)
+        self.assertEqual(classify(probe.snapshot(ROOT), probe.snapshot(ROOT)), "unconfirmed")
+
+    def test_integration_counters(self):
+        with tempfile.TemporaryDirectory() as path:
+            probe = CacheProbe(path)
+            def listing(root):
+                name, archive = cache_name(root)
+                (Path(path) / name).write_bytes(self.record(archive))
+                return [], ["x"]
+            first = prewarm(rpc, listing, lambda: True, lambda: True, probe=probe)
+            second = prewarm(rpc, listing, lambda: True, lambda: True, probe=probe)
+            self.assertEqual(first["created"], 2)
+            self.assertEqual(second["existing"], 2)
+            self.assertEqual(second["created"], 0)
 
 if __name__ == "__main__":
     unittest.main()
