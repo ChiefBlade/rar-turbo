@@ -60,7 +60,7 @@ def library_roots(rpc, ready):
             start = end
 
 
-def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_existing=False):
+def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_existing=False, progress=None):
     """One directory call per unique RAR root; no media opens or library writes."""
     stats = {"attempted": 0, "listed": 0, "empty_or_failed": 0}
     if probe is not None:
@@ -76,9 +76,13 @@ def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_exis
         # Only skip optional prewarming. A matching RTI is not proof of fresh source volumes.
         if skip_existing and before[0] == "valid":
             stats["skipped_existing"] += 1
+            if progress is not None:
+                progress("skipped", dict(stats))
             continue
         if not ready():
             break
+        if progress is not None:
+            progress("starting", dict(stats))
         stats["attempted"] += 1
         listed = False
         try:
@@ -94,6 +98,8 @@ def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_exis
         if probe is not None:
             outcome = classify(before, probe.snapshot(root)) if listed else "unconfirmed"
             stats[outcome] += 1
+        if progress is not None:
+            progress("completed", dict(stats))
         if max_archives is not None and stats["attempted"] >= max_archives:
             break
         if not delay():
