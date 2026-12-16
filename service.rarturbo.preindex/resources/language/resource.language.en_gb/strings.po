@@ -12,7 +12,7 @@ msgid "Enable background preindexing"
 msgstr ""
 
 msgctxt "#30002"
-msgid "List library RAR archives when idle, approximately every six hours. An active archive listing may take time to finish."
+msgid "List library RAR archives when idle. Limited test mode stops after one pass. Full-library mode repeats every six hours."
 msgstr ""
 
 msgctxt "#30003"
@@ -20,5 +20,5 @@ msgid "Process full library (experimental)"
 msgstr ""
 
 msgctxt "#30004"
-msgid "Off limits each pass to the first five RAR archives for device testing."
+msgid "Off runs one test of up to five RAR archives, then turns itself off and shows a result dialog."
 msgstr ""
