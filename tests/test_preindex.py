@@ -72,5 +72,71 @@ class PreindexTests(unittest.TestCase):
             list(library_roots(lambda _: '{"result":{"movies":[],"limits":{"end":0,"total":1}}}',
                                lambda: True))
 
+
+# Mock Kodi service APIs for the one-shot completion behaviour.
+class ServiceTests(unittest.TestCase):
+    def setUp(self):
+        import importlib.util
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        self.settings = {"enabled": True, "full_library": False}
+        def set_value(key, value):
+            self.settings[key] = value
+            return True
+        self.addon = SimpleNamespace(getSettingBool=self.settings.get, setSettingBool=Mock(side_effect=set_value))
+        self.monitor = SimpleNamespace(abortRequested=Mock(return_value=False), waitForAbort=Mock(return_value=False))
+        self.player = SimpleNamespace(isPlaying=Mock(return_value=False))
+        self.dialog = SimpleNamespace(ok=Mock())
+        xbmc = SimpleNamespace(Monitor=lambda: self.monitor, Player=lambda: self.player,
+                               getCondVisibility=Mock(return_value=False), log=Mock(), LOGINFO=1,
+                               LOGWARNING=2, executeJSONRPC=rpc)
+        mods = {"xbmc": xbmc, "xbmcaddon": SimpleNamespace(Addon=lambda: self.addon),
+                "xbmcgui": SimpleNamespace(Dialog=lambda: self.dialog),
+                "xbmcvfs": SimpleNamespace(listdir=Mock(return_value=([], ["x"])))}
+        with patch.dict(sys.modules, mods):
+            spec = importlib.util.spec_from_file_location("test_service", Path(__file__).resolve().parents[1] / "service.rarturbo.preindex/service.py")
+            self.service = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(self.service)
+
+    def test_completion_disables_and_reports_real_counts(self):
+        self.service.test_finished({"attempted":5,"listed":4,"empty_or_failed":1})
+        self.assertFalse(self.settings["enabled"])
+        msg = self.dialog.ok.call_args[0][1]
+        self.assertIn("5/5", msg)
+        self.assertIn("Listed: 4", msg)
+        self.assertIn("failed: 1", msg)
+
+    def test_fewer_archives_reports_actual_count(self):
+        self.service.run_pass(True)
+        self.assertFalse(self.settings["enabled"])
+        self.assertIn("2/5", self.dialog.ok.call_args[0][1])
+
+    def test_full_library_does_not_auto_disable(self):
+        self.service.run_pass(False)
+        self.assertTrue(self.settings["enabled"])
+        self.dialog.ok.assert_not_called()
+
+    def test_cancel_no_false_completion(self):
+        self.settings["enabled"] = False
+        self.service.test_finished({"attempted":1,"listed":1,"empty_or_failed":0})
+        self.dialog.ok.assert_not_called()
+
+    def test_query_failure_stops_and_reports(self):
+        self.service.test_finished(None)
+        self.assertFalse(self.settings["enabled"])
+        self.assertIn("failed", self.dialog.ok.call_args[0][1])
+
+    def test_shutdown_no_dialog(self):
+        self.monitor.abortRequested.return_value = True
+        self.service.test_finished({"attempted":5,"listed":5,"empty_or_failed":0})
+        self.dialog.ok.assert_not_called()
+
+    def test_reset_failure_blocks_until_stop(self):
+        self.addon.setSettingBool.side_effect = lambda *_: False
+        self.monitor.waitForAbort.return_value = True
+        self.service.test_finished({"attempted":5,"listed":5,"empty_or_failed":0})
+        self.assertIn("reset failed", self.dialog.ok.call_args[0][1])
+        self.monitor.waitForAbort.assert_called_once_with(5)
+
 if __name__ == "__main__":
     unittest.main()
