@@ -36,7 +36,7 @@ def idle():
     return not player.isPlaying() and not xbmc.getCondVisibility("Library.IsScanningVideo")
 
 
-def test_finished(stats):
+def test_finished(stats, limit=5):
     """Stop the one-shot test before displaying its result."""
     if monitor.abortRequested() or not enabled():
         return
@@ -55,12 +55,12 @@ def test_finished(stats):
     if stats is None:
         message = "Test stopped: library query failed. See Kodi log."
     else:
-        message = ("Test complete: {attempted}/5 archives attempted.\n"
+        message = ("Test complete: {attempted}/{limit} archives attempted.\n"
                    "Existing skipped (not revalidated): {skipped_existing}.\n"
                    "Listed: {listed}. Empty or failed: {empty_or_failed}.\n"
                    "New: {created}. Updated: {updated}. Existing: {existing}.\n"
                    "No matching record: {no_matching_record}. Unconfirmed: {unconfirmed}.\n"
-                   "Time: {seconds:.1f} s (including waits).").format(**stats)
+                   "Time: {seconds:.1f} s (including waits).").format(limit=limit, **stats)
     if not stopped:
         message += "\nAutomatic reset failed; turn off preindexing manually."
     xbmcgui.Dialog().ok("RAR Turbo Preindex", message)
@@ -82,14 +82,90 @@ def cache_probe():
     return CacheProbe(None)
 
 
+def test_limit():
+    """Only allow bounded, known test sizes; invalid settings fall back to five."""
+    try:
+        value = addon.getSettingInt("test_limit")
+        if type(value) is int and 5 <= value <= 100 and value % 5 == 0:
+            return value
+    except Exception:
+        pass
+    return 5
+
+
+class TestProgress:
+    """Optional nonmodal progress, closed on pause/abort/error."""
+    def __init__(self, limit):
+        self.limit = limit
+        self.dialog = None
+        self.broken = False
+        self.last = None
+
+    def close(self):
+        dialog, self.dialog = self.dialog, None
+        if dialog is not None:
+            try:
+                dialog.close()
+            except Exception:
+                self.broken = True
+
+    def gate(self):
+        if not idle():
+            self.close()
+        return ready()
+
+    def update(self, phase, stats):
+        if self.broken or monitor.abortRequested() or not enabled() or not idle():
+            self.close()
+            return
+        done = stats["attempted"]
+        skipped = stats.get("skipped_existing", 0)
+        # Throttle rapid skipped-record updates, never throttle actual attempts.
+        now = time.monotonic()
+        if phase == "skipped" and self.dialog is not None and self.last is not None and now - self.last < 0.3:
+            return
+        message = f"Done {done}/{self.limit} | Skipped {skipped} | New {stats.get('created', 0)}"
+        if phase == "starting":
+            message = f"Archive {done + 1}/{self.limit} | Skipped {skipped} | New {stats.get('created', 0)}"
+        if phase == "discovery":
+            message = "Finding RAR archives..."
+        try:
+            if self.dialog is None:
+                self.dialog = xbmcgui.DialogProgressBG()
+                self.dialog.create("RAR Turbo Preindex", message)
+            self.dialog.update(min(100, done * 100 // self.limit),
+                               "RAR Turbo Preindex", message)
+            self.last = now
+        except Exception:
+            self.broken = True
+            self.close()
+
+
 def run_pass(limited):
+    limit = test_limit() if limited else None
+    progress = None
+    if limited:
+        try:
+            if addon.getSettingBool("show_progress"):
+                progress = TestProgress(limit)
+        except Exception:
+            pass
     try:
         started = time.monotonic()
         # Skip only in limited mode. Periodic full passes still visit every root.
         skip = limited and addon.getSettingBool("skip_existing")
-        stats = prewarm(xbmc.executeJSONRPC, xbmcvfs.listdir, ready, delay,
-                        max_archives=5 if limited else None, probe=cache_probe(),
-                        skip_existing=skip)
+        if progress is not None:
+            progress.update("discovery", {"attempted": 0})
+        progress_ready = progress.gate if progress is not None else ready
+        def wait_between():
+            if progress is not None:
+                if not idle():
+                    progress.close()
+                return not monitor.waitForAbort(2) and progress_ready()
+            return delay()
+        stats = prewarm(xbmc.executeJSONRPC, xbmcvfs.listdir, progress_ready, wait_between,
+                        max_archives=limit, probe=cache_probe(), skip_existing=skip,
+                        progress=progress.update if progress is not None else None)
         stats.setdefault("skipped_existing", 0)
         stats["seconds"] = time.monotonic() - started
         xbmc.log("RAR Turbo preindex: attempted={attempted} listed={listed} "
@@ -99,8 +175,11 @@ def run_pass(limited):
     except Exception:
         stats = None
         xbmc.log("RAR Turbo preindex: pass failed", xbmc.LOGWARNING)
+    finally:
+        if progress is not None:
+            progress.close()
     if limited:
-        test_finished(stats)
+        test_finished(stats, limit)
 
 
 def main():
