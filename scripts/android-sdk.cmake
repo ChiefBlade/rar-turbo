@@ -1,0 +1,21 @@
+# Use Kodi's own dependency scanner and manifest generation with the NDK.
+set(KODI_INCLUDE_DIR "$ENV{GITHUB_WORKSPACE}/xbmc/xbmc/addons/kodi-dev-kit/include/kodi")
+set(APP_NAME_UC KODI)
+set(APP_NAME_LC kodi)
+set(APP_VERSION_MAJOR 22)
+set(APP_VERSION_MINOR 0)
+set(OS android)
+set(CORE_SYSTEM_NAME android)
+set(PLATFORM android)
+set(PLATFORM_TAG android-aarch64)
+set(CMAKE_CXX_STANDARD 17)
+set(BUILD_SHARED_LIBS ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(OVERRIDE_PATHS ON)
+add_compile_definitions(BUILD_KODI_ADDON TARGET_ANDROID TARGET_POSIX TARGET_LINUX TIXML_USE_STL)
+include("$ENV{GITHUB_WORKSPACE}/helpers.cmake")
+set(TINYXML_INCLUDE_DIRS "$ENV{GITHUB_WORKSPACE}/tiny")
+add_library(tinyxml STATIC
+  ${TINYXML_INCLUDE_DIRS}/tinyxml.cpp ${TINYXML_INCLUDE_DIRS}/tinyxmlparser.cpp
+  ${TINYXML_INCLUDE_DIRS}/tinyxmlerror.cpp ${TINYXML_INCLUDE_DIRS}/tinystr.cpp)
+set(TINYXML_LIBRARIES tinyxml log)

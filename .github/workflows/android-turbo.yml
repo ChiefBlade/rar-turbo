@@ -1,0 +1,73 @@
+name: Android ARM64 Turbo development
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/native-22.0.6]
+    paths:
+      - '.github/workflows/android-turbo.yml'
+      - 'scripts/apply-volume-observer.py'
+      - 'src/**'
+      - 'scripts/android-sdk.cmake'
+      - 'scripts/package-turbo.py'
+permissions:
+  contents: read
+jobs:
+  addon:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xbmc/xbmc
+          ref: d686683a55d50e576dd282f53fb2bf9914931b38
+          path: xbmc
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xbmc/vfs.rar
+          ref: 76c0bc985b58d72dc541428a8b2918efc8b26d0a
+          path: vfs.rar
+          persist-credentials: false
+      - name: Prepare NDK and signed Ubuntu source dependencies
+        run: |
+          set -eu
+          test -f "$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake"
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -qq
+          apt-get source tinyxml
+          mv tinyxml-*/ tiny
+          python3 scripts/apply-volume-observer.py vfs.rar
+          sed '/^include(AddOptions)/,$d' xbmc/cmake/scripts/common/AddonHelpers.cmake > helpers.cmake
+          sed -i 's@find_package(Kodi REQUIRED)@include(../scripts/android-sdk.cmake)@; /find_package(TinyXML REQUIRED)/d' vfs.rar/CMakeLists.txt
+      - name: Build ARM64
+        run: |
+          cmake -S vfs.rar -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target vfs.rar -j 3
+      - name: Check and package
+        run: |
+          set -eu
+          mkdir -p staging/vfs.rar output
+          cp -r vfs.rar/vfs.rar/resources build/vfs.rar/addon.xml build/libvfs.rar.so staging/vfs.rar/
+          lib=staging/vfs.rar/libvfs.rar.so
+          readelf -h "$lib" | grep AArch64
+          readelf --dyn-syms -W "$lib" | grep ' ADDON_Create$'
+          readelf -lW "$lib" | awk '/ LOAD / { if ($NF != "0x4000" && $NF != "0x10000") exit 1 }'
+          grep -q 'kodi.binary.instance.vfs' staging/vfs.rar/addon.xml
+          python3 scripts/package-turbo.py staging/vfs.rar output/vfs.rar.turbo-android-arm64.zip android
+          cp -r src scripts vfs.rar/LICENSE.md output/
+          cp vfs.rar/lib/UnrarXLib/license.txt output/UnRAR-license.txt
+          git -C vfs.rar archive --format=zip --output="$GITHUB_WORKSPACE/output/upstream-source.zip" HEAD
+          git -C vfs.rar diff > output/upstream.patch
+          tar czf output/tinyxml.tar.gz tiny
+          git rev-parse HEAD > output/TURBO-REVISION.txt
+          sha256sum output/*.zip > output/SHA256.txt
+          cat staging/vfs.rar/addon.xml | head -25
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vfs-rar-turbo-android-arm64
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
