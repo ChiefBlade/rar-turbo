@@ -35,3 +35,7 @@ explicit writer selection and share mapping for server publication.
 On absent, inaccessible or invalid shared records fall back to local
 operation. Test off with a configured, unreachable share and assert zero
 shared I/O. This is a design requirement pending implementation.
+
+22.0.5.5 standalone package revision removes archive and member paths from
+upstream VFS diagnostics, including stderr. Kodi core and other add-ons
+can still log private data. Do not share unfiltered logs.

@@ -343,3 +343,45 @@ p = root / "vfs.rar/resources/language/resource.language.en_gb/strings.po"
 with p.open("a", encoding="utf-8") as f:
     f.write('\nmsgctxt "#30027"\nmsgid "Enable RAR Turbo (restart required)"\nmsgstr ""\n\nmsgctxt "#30028"\nmsgid "Use the experimental indexed reader. Restart Kodi after changing this setting."\nmsgstr ""\n\nmsgctxt "#30029"\nmsgid "Experimental read-ahead"\nmsgstr ""\n\nmsgctxt "#30030"\nmsgid "Buffer up to 128 KiB for small sequential reads within one volume. Test performance before enabling."\nmsgstr ""\n')
 print("Experimental indexed reader integrated")
+
+# Upstream debug/error arguments can contain complete authenticated URLs.
+# Drop path arguments at the call site, including direct stderr output.
+import re
+replace("src/Helpers.h", "vsprintf(buffer, format, args);",
+        "vsnprintf(buffer, sizeof(buffer), format, args);")
+replace("src/Helpers.h", "kodi::Log(logLevel, buffer);",
+        'kodi::Log(logLevel, "%s", buffer);')
+def safe_log(match):
+    level, fmt, args = match.groups()
+    if "%s" not in fmt:
+        return match.group()
+    if fmt.count("%s") == 1 and args.strip().startswith(", __func__"):
+        return match.group()
+    # Retain the operation and diagnostic only, never runtime strings.
+    operation = '__func__' in args and '::%s: ' in fmt
+    prefix, _, detail = fmt.partition('::%s: ')
+    detail = (detail if operation else fmt.split('::%s: ')[-1]).split('%')[0].rstrip(" :'(")
+    if detail == 'Next volume is':
+        return ""
+    if detail == 'List file from':
+        detail = 'Archive entry listed'
+    detail = re.sub(r" (on|with|at)$", "", detail)
+    detail = {"Request file": "Requested file missing", "Next volume": "Next volume missing",
+              "CRC check": "CRC check failed"}.get(detail, detail)
+    if not detail:
+        raise RuntimeError("Missing safe diagnostic")
+    if operation:
+        return f'kodiLog({level}, "{prefix}::%s: {detail}", __func__);'
+    return f'kodiLog({level}, "{detail}");'
+
+calls = re.compile(r'kodiLog\((ADDON_LOG_\w+),\s*"([^"]*)"([^;]*?)\);')
+for path in (root / "src").glob("Rar*.cpp"):
+    source = path.read_text()
+    source = re.sub(r'^fprintf\(stderr, .*strRarPath.*;\n', '', source, flags=re.M)
+    source = calls.sub(safe_log, source)
+    if 'fprintf(stderr' in source or source.count('kodiLog(') != len(calls.findall(source)):
+        raise RuntimeError(f"Unreviewed logging in {path.name}")
+    for level, fmt, args in calls.findall(source):
+        if '%s' in fmt and (fmt.count('%s') != 1 or not args.strip().startswith(', __func__')):
+            raise RuntimeError(f"Unreviewed string in {path.name}")
+    path.write_text(source)
