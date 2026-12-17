@@ -1,0 +1,28 @@
+name: Large file seeks on ARM
+on:
+  push:
+    paths:
+      - 'src/VolumeIndex.h'
+      - 'src/IndexedReader.h'
+      - 'tests/large_seek.cpp'
+      - '.github/workflows/large-seek.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user g++-arm-linux-gnueabihf g++-aarch64-linux-gnu
+      - run: |
+          arm-linux-gnueabihf-g++ -std=c++17 -O2 -static -DEXPECT_BITS=32 tests/large_seek.cpp -o /tmp/seek32
+          qemu-arm /tmp/seek32
+      - run: |
+          aarch64-linux-gnu-g++ -std=c++17 -O2 -static -DEXPECT_BITS=64 tests/large_seek.cpp -o /tmp/seek64
+          qemu-aarch64 /tmp/seek64
