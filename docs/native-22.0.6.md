@@ -1,0 +1,13 @@
+# Native 22.0.6 development
+Do not merge into main until byte-exact and device acceptance tests pass. Baseline 22.0.5.4 stays intact.
+
+Windows x64: start with additive CI for the existing native baseline, built against the same pinned Kodi and RAR revisions as iOS. The initial ZIP is a binary addon for compatible Kodi 22 x64, not a standalone Kodi installer. Validate on a separate portable Kodi profile before use with any shared databases. Keep original addons/profile untouched. Windows CI validates PE architecture and packages source/licences. No paid macOS jobs triggered by this branch.
+
+Planned changes and acceptance gates:
+1. Opt-in Turbo setting. Off must restore upstream behavior for listing, open, stat and seek; clear session metadata on restart, never disrupt active reads. Test fallback byte equivalence and on/off.
+2. Multi-member indexing. Requires a versioned record and complete member list; never fabricate a partial directory or bypass compressed/solid/encrypted fallback. Test ISO+MDS and mixed-member fixtures, split extent validation, RAR4/RAR5.
+3. Faster validation. Preserve full size/mtime validation before indexed Open and per-volume read-open guards until stronger equivalence is measured. Compare cold/warm RPC counts and exact reads; do not substitute directory timestamps for raw stat.
+4. Shared cache. Opt-in, local fallback; credential-free explicitly mapped share identities for Windows local vs iOS SMB, per-key atomic publishing with unique temp files, bounded decoder, no cross-device overwrite of newer generation, trusted cache writer/ACL. Shared metadata must never be treated as authorization or content integrity. Test missing/disconnected share, malformed/concurrent/stale records, path alias collision, cross-device reads. No SQL changes. Preindex integration must understand new record versions.
+5. Read ahead and network optimization. Bound buffers, cancel/flush on seek/close, benchmark before enabling; no concurrent SMB calls by default. Keep fallback and byte-exact tests.
+
+Windows first, iOS only once native gates pass. Windows workflow baseline is not a 22.0.6.0 release.

@@ -1,0 +1,80 @@
+name: Windows x64 Turbo baseline
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/native-22.0.6]
+    paths:
+      - '.github/workflows/windows-turbo.yml'
+      - 'scripts/apply-volume-observer.py'
+      - 'src/**'
+permissions:
+  contents: read
+jobs:
+  addon:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xbmc/xbmc
+          ref: d686683a55d50e576dd282f53fb2bf9914931b38
+          path: xbmc
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xbmc/vfs.rar
+          ref: 76c0bc985b58d72dc541428a8b2918efc8b26d0a
+          path: vfs.rar
+          persist-credentials: false
+      - name: Apply pinned Turbo integration
+        shell: pwsh
+        run: |
+          python scripts/apply-volume-observer.py vfs.rar
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dir = 'definition/vfs.rar'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Set-Content "$dir/vfs.rar.txt" "vfs.rar . ." -Encoding ascii
+      - name: Configure as upstream Windows addon CI
+        shell: pwsh
+        run: |
+          cmake -B build-windows -T host=x64 -G "Visual Studio 17 2022" -A x64 -DADDONS_TO_BUILD=vfs.rar -DCMAKE_BUILD_TYPE=Release "-DADDONS_DEFINITION_DIR=$env:GITHUB_WORKSPACE/definition" "-DADDON_SRC_PREFIX=$env:GITHUB_WORKSPACE" "-DCMAKE_INSTALL_PREFIX=$env:GITHUB_WORKSPACE/staging" -DPACKAGE_ZIP=1 xbmc/cmake/addons
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build Windows addon
+        shell: pwsh
+        run: |
+          cmake --build build-windows --config Release --target vfs.rar
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify and package installed addon
+        shell: pwsh
+        run: |
+          $addon = 'staging/vfs.rar'
+          if (!(Test-Path "$addon/addon.xml")) { throw "No installed addon.xml" }
+          [xml] $manifest = Get-Content "$addon/addon.xml"
+          if ($manifest.addon.id -ne 'vfs.rar') { throw "Wrong addon id" }
+          $dlls = @(Get-ChildItem $addon -Filter '*.dll' -Recurse)
+          if ($dlls.Count -eq 0) { throw "No DLLs built" }
+          foreach ($dll in $dlls) {
+            $bytes = [IO.File]::ReadAllBytes($dll.FullName)
+            $offset = [BitConverter]::ToInt32($bytes, 60)
+            if ([BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $offset + 4) -ne 0x8664) { throw "Not an x64 PE binary" }
+          }
+          New-Item -ItemType Directory -Force output | Out-Null
+          Compress-Archive -Path $addon -DestinationPath output/vfs.rar-windows-x64-baseline.zip
+          git -C vfs.rar diff | Out-File output/upstream.patch -Encoding utf8
+          git -C vfs.rar archive --format=zip --output="$env:GITHUB_WORKSPACE/output/upstream-source.zip" HEAD
+          Copy-Item scripts/apply-volume-observer.py output/
+          Copy-Item src output/ -Recurse
+          Copy-Item vfs.rar/LICENSE.md output/
+          Copy-Item vfs.rar/lib/UnrarXLib/license.txt output/UnRAR-license.txt
+          git rev-parse HEAD | Out-File output/TURBO-REVISION.txt
+          Get-FileHash output/vfs.rar-windows-x64-baseline.zip -Algorithm SHA256 | Format-List | Out-File output/SHA256.txt
+          Get-Content "$addon/addon.xml"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vfs-rar-windows-x64-baseline
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
