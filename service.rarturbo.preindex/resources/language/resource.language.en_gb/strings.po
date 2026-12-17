@@ -46,3 +46,11 @@ msgstr ""
 msgctxt "#30010"
 msgid "Show background progress during the test. To stop, turn off background preindexing."
 msgstr ""
+
+msgctxt "#30011"
+msgid "Skip recently unsuccessful archives"
+msgstr ""
+
+msgctxt "#30012"
+msgid "Retry missing index records after 24 hours, failed or unconfirmed attempts after 15 minutes. Turn off to retry immediately. Existing index files take precedence."
+msgstr ""

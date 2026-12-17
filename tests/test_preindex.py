@@ -346,5 +346,96 @@ class SkipTests(unittest.TestCase):
                           probe=probe,skip_existing=True)
             self.assertEqual(stats["skipped_existing"],1)
 
+class RetryTests(unittest.TestCase):
+    def test_persistence_expiry_privacy_and_version(self):
+        from retry import RetryJournal
+        import os
+        with tempfile.TemporaryDirectory() as path:
+            filename = os.path.join(path, "retry.json")
+            now = [1000]
+            root = "rar://smb%3a%2f%2fuser%3apassword%40server%2fa.rar/"
+            j = RetryJournal(filename, "22.0.5.4", lambda: now[0])
+            self.assertFalse(j.deferred(root))
+            j.observe(root, "no_matching_record")
+            self.assertTrue(j.deferred(root))
+            self.assertNotIn("password", Path(filename).read_text())
+            self.assertNotIn(root, Path(filename).read_text())
+            self.assertTrue(RetryJournal(filename, "22.0.5.4", lambda: now[0]).deferred(root))
+            self.assertFalse(RetryJournal(filename, "new", lambda: now[0]).deferred(root))
+            now[0] += 86400
+            self.assertFalse(j.deferred(root))
+            self.assertFalse(RetryJournal(filename, "22.0.5.4", lambda: now[0]).deferred(root))
+
+    def test_short_retry_and_success_clears(self):
+        from retry import RetryJournal
+        now = [1000]
+        j = RetryJournal(None, "v", lambda: now[0])
+        for kind in ("empty_or_failed", "unconfirmed"):
+            j.observe(ROOT, kind)
+            self.assertTrue(j.deferred(ROOT))
+            now[0] += 900
+            self.assertFalse(j.deferred(ROOT))
+        j.observe(ROOT, "no_matching_record")
+        j.observe(ROOT, "created")
+        self.assertFalse(j.deferred(ROOT))
+
+    def test_corrupt_and_unwritable_fail_open(self):
+        from retry import RetryJournal
+        with tempfile.TemporaryDirectory() as path:
+            filename = Path(path) / "retry.json"
+            for data in ("broken", "[]", '{"schema":1,"namespace":"v","entries":{"bad":1}}'):
+                filename.write_text(data)
+                self.assertFalse(RetryJournal(str(filename), "v").deferred(ROOT))
+            j = RetryJournal(str(filename / "impossible"), "v")
+            j.observe(ROOT, "no_matching_record")
+            self.assertTrue(j.deferred(ROOT))
+
+    def test_deferred_skips_do_not_consume_limit_or_delay(self):
+        from retry import RetryJournal
+        with tempfile.TemporaryDirectory() as path:
+            probe = CacheProbe(path)
+            j = RetryJournal(None, "v")
+            j.observe(ROOT, "no_matching_record")
+            calls = []
+            result = prewarm(rpc, lambda root: (calls.append(root) or ([], ["x"])),
+                             lambda: True, lambda: self.fail("unexpected delay"),
+                             max_archives=1, probe=probe, skip_existing=True, retry=j)
+            self.assertEqual(calls, [OTHER])
+            self.assertEqual(result["skipped_deferred"], 1)
+            self.assertEqual(result["attempted"], 1)
+            self.assertTrue(j.deferred(OTHER))
+            calls.clear()
+            result = prewarm(rpc, lambda root: (calls.append(root) or ([], ["x"])),
+                             lambda: True, lambda: True, max_archives=1,
+                             probe=probe, retry=j, skip_deferred=False)
+            self.assertEqual(calls, [ROOT])
+            self.assertEqual(result["skipped_deferred"], 0)
+
+    def test_existing_record_precedes_deferral(self):
+        from retry import RetryJournal
+        with tempfile.TemporaryDirectory() as path:
+            probe = CacheProbe(path)
+            name, archive = cache_name(ROOT)
+            (Path(path) / name).write_bytes(ProbeTests.record(archive))
+            j = RetryJournal(None, "v")
+            j.observe(ROOT, "no_matching_record")
+            calls = []
+            result = prewarm(rpc, lambda root: (calls.append(root) or ([], ["x"])),
+                             lambda: True, lambda: True, max_archives=1,
+                             probe=probe, retry=j, skip_existing=False)
+            self.assertEqual(calls, [ROOT])
+            self.assertEqual(result["existing"], 1)
+            self.assertFalse(j.deferred(ROOT))
+
+    def test_failed_listing_cooldown(self):
+        from retry import RetryJournal
+        j = RetryJournal(None, "v")
+        def failure(root):
+            raise OSError("private")
+        result = prewarm(rpc, failure, lambda: True, lambda: True,
+                         max_archives=1, probe=CacheProbe(None), retry=j)
+        self.assertEqual(result["empty_or_failed"], 1)
+        self.assertTrue(j.deferred(ROOT))
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ import xbmcgui
 import xbmcvfs
 from indexer import prewarm
 from cacheprobe import CacheProbe
+from retry import RetryJournal
 
 addon = xbmcaddon.Addon()
 monitor = xbmc.Monitor()
@@ -55,8 +56,10 @@ def test_finished(stats, limit=5):
     if stats is None:
         message = "Test stopped: library query failed. See Kodi log."
     else:
+        stats.setdefault("skipped_deferred", 0)
         message = ("Test complete: {attempted}/{limit} archives attempted.\n"
                    "Existing skipped (not revalidated): {skipped_existing}.\n"
+                   "Deferred retries skipped: {skipped_deferred}.\n"
                    "Listed: {listed}. Empty or failed: {empty_or_failed}.\n"
                    "New: {created}. Updated: {updated}. Existing: {existing}.\n"
                    "No matching record: {no_matching_record}. Unconfirmed: {unconfirmed}.\n"
@@ -80,6 +83,17 @@ def cache_probe():
     except Exception:
         pass
     return CacheProbe(None)
+
+
+def retry_journal():
+    try:
+        profile = xbmcvfs.translatePath(addon.getAddonInfo("profile"))
+        version = xbmcaddon.Addon("vfs.rar").getAddonInfo("version")
+        if profile and version:
+            return RetryJournal(os.path.join(profile, "retry-v1.json"), version)
+    except Exception:
+        pass
+    return RetryJournal(None, "")
 
 
 def test_limit():
@@ -127,6 +141,8 @@ class TestProgress:
         message = f"Done {done}/{self.limit} | Skipped {skipped} | New {stats.get('created', 0)}"
         if phase == "starting":
             message = f"Archive {done + 1}/{self.limit} | Skipped {skipped} | New {stats.get('created', 0)}"
+        if stats.get("skipped_deferred", 0) and phase != "discovery":
+            message += f" | Deferred {stats['skipped_deferred']}"
         if phase == "discovery":
             message = "Finding RAR archives..."
         try:
@@ -165,13 +181,16 @@ def run_pass(limited):
             return delay()
         stats = prewarm(xbmc.executeJSONRPC, xbmcvfs.listdir, progress_ready, wait_between,
                         max_archives=limit, probe=cache_probe(), skip_existing=skip,
-                        progress=progress.update if progress is not None else None)
+                        progress=progress.update if progress is not None else None,
+                        retry=retry_journal(),
+                        skip_deferred=addon.getSettingBool("skip_deferred"))
         stats.setdefault("skipped_existing", 0)
+        stats.setdefault("skipped_deferred", 0)
         stats["seconds"] = time.monotonic() - started
         xbmc.log("RAR Turbo preindex: attempted={attempted} listed={listed} "
                  "empty_or_failed={empty_or_failed} created={created} updated={updated} "
                  "existing={existing} no_matching_record={no_matching_record} "
-                 "unconfirmed={unconfirmed} skipped_existing={skipped_existing} seconds={seconds:.3f}".format(**stats), xbmc.LOGINFO)
+                 "unconfirmed={unconfirmed} skipped_existing={skipped_existing} skipped_deferred={skipped_deferred} seconds={seconds:.3f}".format(**stats), xbmc.LOGINFO)
     except Exception:
         stats = None
         xbmc.log("RAR Turbo preindex: pass failed", xbmc.LOGWARNING)

@@ -60,7 +60,7 @@ def library_roots(rpc, ready):
             start = end
 
 
-def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_existing=False, progress=None):
+def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_existing=False, progress=None, retry=None, skip_deferred=True):
     """One directory call per unique RAR root; no media opens or library writes."""
     stats = {"attempted": 0, "listed": 0, "empty_or_failed": 0}
     if probe is not None:
@@ -69,6 +69,8 @@ def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_exis
         if probe is None:
             raise ValueError("Skipping requires a cache probe")
         stats["skipped_existing"] = 0
+    if retry is not None:
+        stats["skipped_deferred"] = 0
     for root in library_roots(rpc, ready):
         if not ready():
             break
@@ -76,6 +78,12 @@ def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_exis
         # Only skip optional prewarming. A matching RTI is not proof of fresh source volumes.
         if skip_existing and before[0] == "valid":
             stats["skipped_existing"] += 1
+            if progress is not None:
+                progress("skipped", dict(stats))
+            continue
+        if (retry is not None and skip_deferred and
+                (before is None or before[0] != "valid") and retry.deferred(root)):
+            stats["skipped_deferred"] += 1
             if progress is not None:
                 progress("skipped", dict(stats))
             continue
@@ -98,6 +106,8 @@ def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_exis
         if probe is not None:
             outcome = classify(before, probe.snapshot(root)) if listed else "unconfirmed"
             stats[outcome] += 1
+            if retry is not None:
+                retry.observe(root, outcome if listed else "empty_or_failed")
         if progress is not None:
             progress("completed", dict(stats))
         if max_archives is not None and stats["attempted"] >= max_archives:

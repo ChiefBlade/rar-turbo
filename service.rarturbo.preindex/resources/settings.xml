@@ -23,6 +23,9 @@
         <setting id="show_progress" type="boolean" label="30009" help="30010">
           <level>0</level><default>true</default><control type="toggle"/>
         </setting>
+        <setting id="skip_deferred" type="boolean" label="30011" help="30012">
+          <level>0</level><default>true</default><control type="toggle"/>
+        </setting>
       </group>
     </category>
   </section>
