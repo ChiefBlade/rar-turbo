@@ -82,6 +82,8 @@ def provider():
     # Kodi Piers Addon(id) only resolves enabled add-ons.
     found = {}
     for key in ("vfs.rar", "vfs.rar.turbo"):
+        if not xbmc.getCondVisibility(f"System.AddonIsEnabled({key})"):
+            continue
         try:
             found[key] = xbmcaddon.Addon(key)
         except RuntimeError:
@@ -197,6 +199,8 @@ class TestProgress:
             done = (stats["attempted"] + stats.get("skipped_existing", 0) +
                     stats.get("skipped_deferred", 0) + stats.get("endpoint_unchanged", 0))
             message = f"Library {done}/{self.limit} checked | New {stats.get('created', 0)}"
+        if phase == "counting":
+            message = "Calculating library totals..."
         if phase == "discovery":
             message = "Finding RAR archives..."
         try:
@@ -244,14 +248,36 @@ def run_pass(limited):
             return
         probe = cache_probe(native)
         retry = retry_journal(key, native)
-        roots = list(library_roots(xbmc.executeJSONRPC, progress_ready))
+        rpc_time = 0.0
+        pages = 0
+        first = None
+        def query(request):
+            nonlocal rpc_time, pages
+            begin = time.monotonic()
+            result = xbmc.executeJSONRPC(request)
+            rpc_time += time.monotonic() - begin
+            pages += 1
+            return result
+        def list_archive(root):
+            nonlocal first
+            if first is None:
+                first = time.monotonic() - started
+            return xbmcvfs.listdir(root)
+        # Only consume as many pages as required to reach the test limit.
+        # Retain exact library counts on request by finishing discovery later.
+        discovered = []
+        def stream():
+            for root in library_roots(query, progress_ready):
+                discovered.append(root)
+                yield root
+        roots = stream() if limited else list(library_roots(query, progress_ready))
         if not progress_ready():
             return
         if not limited and addon.getSettingBool("show_progress"):
             progress = TestProgress(len(roots), full=True)
             progress_ready = progress.gate
             progress.update("discovery", {"attempted": 0})
-        stats = prewarm(xbmc.executeJSONRPC, xbmcvfs.listdir, progress_ready, wait_between,
+        stats = prewarm(query, list_archive, progress_ready, wait_between,
                         max_archives=limit, probe=probe, skip_existing=skip,
                         progress=progress.update if progress is not None else None,
                         retry=retry,
@@ -261,7 +287,19 @@ def run_pass(limited):
                         if not limited else None)
         stats.setdefault("skipped_existing", 0)
         stats.setdefault("skipped_deferred", 0)
-        stats["library"] = status(roots, probe, retry, progress_ready)
+        if not limited or addon.getSettingBool("test_total"):
+            if limited:
+                if progress is not None:
+                    progress.update("counting", stats)
+                for _ in roots:
+                    pass
+                roots = discovered
+            if not progress_ready():
+                return
+            stats["library"] = status(roots, probe, retry, progress_ready)
+        xbmc.log(f"RAR Turbo preindex: pages={pages} rpc_seconds={rpc_time:.3f} "
+                 f"first_listing_seconds={first if first is not None else -1:.3f}",
+                 xbmc.LOGINFO)
         stats.setdefault("endpoint_unchanged", 0)
         stats.setdefault("endpoint_changed_or_unknown", 0)
         stats["seconds"] = time.monotonic() - started
@@ -269,7 +307,8 @@ def run_pass(limited):
                  "empty_or_failed={empty_or_failed} created={created} updated={updated} "
                  "existing={existing} no_matching_record={no_matching_record} "
                  "unconfirmed={unconfirmed} skipped_existing={skipped_existing} skipped_deferred={skipped_deferred} seconds={seconds:.3f}".format(**stats), xbmc.LOGINFO)
-        xbmc.log("RAR Turbo preindex: library " + status_text(stats["library"]) +
+        if "library" in stats:
+            xbmc.log("RAR Turbo preindex: library " + status_text(stats["library"]) +
                  " endpoint_unchanged={endpoint_unchanged} endpoint_changed_or_unknown={endpoint_changed_or_unknown}".format(**stats),
                  xbmc.LOGINFO)
         if not limited and enabled() and idle() and addon.getSettingBool("show_progress"):

@@ -28,3 +28,10 @@ distinguish stock from integrated Turbo. Do not run on stock vfs.rar.
 Provider selection happens once per pass. Stop the service before changing
 providers. Each provider has its own local cache and retry journal.
 Start with five archives. No server publishing or full-library rollout.
+
+## 0.2.2
+Limited passes now stream pages until enough eligible archives are found.
+Enable test_total to finish counting the entire collection after the test.
+By default the dialog shows only test results. Full mode is unchanged.
+Timing logs report library page count, cumulative JSON-RPC time and elapsed
+time to first listing (-1 if none). Never send raw Kodi logs.

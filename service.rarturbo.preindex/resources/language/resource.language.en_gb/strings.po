@@ -62,3 +62,11 @@ msgstr ""
 msgctxt "#30014"
 msgid "Wait for inactivity before archive work. Zero disables the extra delay. Playback and library scan always pause work."
 msgstr ""
+
+msgctxt "#30015"
+msgid "Test mode: calculate full library totals"
+msgstr ""
+
+msgctxt "#30016"
+msgid "After the test, query the rest of the library to count index records. This can take time on large libraries."
+msgstr ""

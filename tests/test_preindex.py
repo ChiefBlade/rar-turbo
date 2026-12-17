@@ -92,7 +92,7 @@ class ServiceTests(unittest.TestCase):
         self.player = SimpleNamespace(isPlaying=Mock(return_value=False))
         self.dialog = SimpleNamespace(ok=Mock())
         xbmc = SimpleNamespace(Monitor=lambda: self.monitor, Player=lambda: self.player,
-                               getCondVisibility=Mock(return_value=False), getGlobalIdleTime=Mock(return_value=1000), log=Mock(), LOGINFO=1,
+                               getCondVisibility=Mock(side_effect=lambda cond: cond.startswith("System.AddonIsEnabled")), getGlobalIdleTime=Mock(return_value=1000), log=Mock(), LOGINFO=1,
                                LOGWARNING=2, executeJSONRPC=rpc)
         def resolve(key=None):
             if key == "vfs.rar.turbo":
@@ -105,6 +105,35 @@ class ServiceTests(unittest.TestCase):
             spec = importlib.util.spec_from_file_location("test_service", Path(__file__).resolve().parents[1] / "service.rarturbo.preindex/service.py")
             self.service = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(self.service)
+
+    def test_skip_missing_provider_lookup(self):
+        from unittest.mock import Mock
+        native = Mock()
+        native.getSettingBool.return_value = True
+        self.service.xbmcaddon.Addon = Mock(return_value=native)
+        self.service.xbmc.getCondVisibility.side_effect = lambda cond: "vfs.rar.turbo" in cond
+        self.assertEqual(self.service.provider()[0], "vfs.rar.turbo")
+        self.service.xbmcaddon.Addon.assert_called_once_with("vfs.rar.turbo")
+
+    def test_stream_and_optional_total(self):
+        for total in (False, True):
+            self.settings.update(enabled=True, test_total=total)
+            events = []
+            def query(req):
+                events.append("query")
+                r = json.loads(req)
+                if r["method"] != "VideoLibrary.GetMovies":
+                    return json.dumps({"result":{"limits":{"end":0,"total":0}}})
+                start = r["params"]["limits"]["start"]
+                return json.dumps({"result":{"movies":[{"file":ROOT.replace("a.part",str(start)+".part")+"a"}],
+                    "limits":{"end":start+1,"total":9}}})
+            self.service.xbmc.executeJSONRPC = query
+            self.service.xbmcvfs.listdir.side_effect = lambda root: (events.append("list") or ([],["film"]))
+            self.service.run_pass(True)
+            self.assertEqual(events[:2], ["query","list"])
+            self.assertEqual(events.count("list"), 5)
+            self.assertEqual(events.count("query"), 11 if total else 5)
+            self.assertEqual("/9." in self.dialog.ok.call_args[0][1], total)
 
     def test_conflict_blocks_pass(self):
         from unittest.mock import Mock

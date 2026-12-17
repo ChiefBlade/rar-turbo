@@ -31,6 +31,9 @@
           <constraints><minimum>0</minimum><step>5</step><maximum>120</maximum></constraints>
           <control type="spinner" format="integer"/>
         </setting>
+        <setting id="test_total" type="boolean" label="30015" help="30016">
+          <level>0</level><default>false</default><control type="toggle"/>
+        </setting>
       </group>
     </category>
   </section>
