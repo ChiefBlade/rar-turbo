@@ -85,6 +85,7 @@ jobs:
           g++ -std=c++17 -DRARDLL -DSILENT -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -DBUILD_KODI_ADDON -Ixbmc/xbmc/addons/kodi-dev-kit/include -Ivfs.rar/lib/UnrarXLib -Ivfs.rar/src tests/vfs_lifecycle.cpp vfs.rar/src/RarControl.cpp vfs.rar/src/RarFile.cpp vfs.rar/src/RarExtractThread.cpp vfs.rar/src/RarManager.cpp vfs.rar/src/RarPassword.cpp "$lib" -ltinyxml -pthread -o /tmp/vfs-lifecycle
           first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'stored.part*.rar' | sort | head -1)
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin accept
+          RAR_TURBO_DISABLED=1 /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback
           /tmp/vfs-lifecycle /tmp/rar-fixtures/legacy.rar /tmp/rar-fixtures/movie.bin accept
           RAR_TEST_SMALL_STACK=1 /tmp/vfs-lifecycle /tmp/rar-fixtures/long/legacy.rar /tmp/rar-fixtures/long/movie.bin accept
           first=$(find /tmp/rar-fixtures/long -name 'stored.part*.rar' | sort | head -1)

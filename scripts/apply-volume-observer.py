@@ -68,7 +68,7 @@ body = body.replace("    D->DirTarget=hd->DirTarget;", "    D->DirTarget=hd->Dir
 s = s[:start] + body + s[end:]
 p.write_text(s)
 
-replace("src/RarControl.h", '#include "rar.hpp"', '#include "rar.hpp"\n#include "VolumeCollector.h"\n#include "KodiVolumeBackend.h"')
+replace("src/RarControl.h", '#include "rar.hpp"', '#include "rar.hpp"\n#include "VolumeCollector.h"\n#include "KodiVolumeBackend.h"\n#include <kodi/AddonBase.h>\n\n// Fixed for this addon process: restart Kodi after changing the setting.\ninline bool TurboEnabled()\n{\n  static const bool enabled = kodi::addon::GetSettingBoolean("rarturbo_enabled", false);\n  return enabled;\n}')
 replace("src/RarControl.h", "bool ArchiveList(std::vector<RARHeaderDataEx>& list);", """bool ArchiveList(std::vector<RARHeaderDataEx>& list);
   rarturbo::VolumeCollector m_turboCollector;
   static void InvalidateTurboIndex(const std::string& archive);""")
@@ -79,7 +79,7 @@ replace("src/RarControl.cpp", "bool CRARControl::ArchiveList", """void RARTurboO
 bool CRARControl::ArchiveList""")
 replace("src/RarControl.cpp", "    archiveData.OpenMode = RAR_OM_LIST;", """    m_turboCollector = rarturbo::VolumeCollector{};
     archiveData.OpenMode = RAR_OM_LIST;""")
-replace("src/RarControl.cpp", "    std::string currentPw = m_password;\n\n    needPassword = archiveData.Flags && ROADF_ENCHEADERS;\n    if (needPassword)", """    RARTurboObserve(archive, &m_turboCollector);
+replace("src/RarControl.cpp", "    std::string currentPw = m_password;\n\n    needPassword = archiveData.Flags && ROADF_ENCHEADERS;\n    if (needPassword)", """    if (TurboEnabled()) RARTurboObserve(archive, &m_turboCollector);
     std::string currentPw = m_password;
 
     needPassword = archiveData.Flags && ROADF_ENCHEADERS;
@@ -107,6 +107,7 @@ replace("src/RarManager.cpp", "void CRarManager::ClearCache(bool force)", """std
     const std::string& archive, const std::string& member, int64_t size)
 {
   std::unique_lock<std::recursive_mutex> lock(m_lock);
+  if (!TurboEnabled()) return nullptr;
   auto it = m_turboCollectors.find(archive);
   if (it == m_turboCollectors.end())
     return nullptr;
@@ -175,6 +176,7 @@ replace("src/RarManager.h", "  void ClearCache(bool force=false);", """  bool St
 replace("src/RarManager.cpp", "void CRarManager::ClearCache(bool force)", """bool CRarManager::StatTurbo(const std::string& archive, const std::string& member, int64_t size)
 {
   std::unique_lock<std::recursive_mutex> lock(m_lock);
+  if (!TurboEnabled()) return false;
   auto it = m_turboCollectors.find(archive);
   if (it == m_turboCollectors.end())
     return false;
@@ -190,7 +192,7 @@ replace("src/RarFile.cpp", """  kodiLog(ADDON_LOG_DEBUG, "RAR Turbo: Stat begin"
   RARContext* ctx = static_cast<RARContext*>(Open(url));""", """  kodiLog(ADDON_LOG_DEBUG, "RAR Turbo: Stat begin");
   RARContext metadata(url);
   kodi::vfs::CDirEntry item;
-  if (CRarManager::Get().GetFileInRar(metadata.GetPath(), metadata.m_pathinrar, item) &&
+  if (TurboEnabled() && CRarManager::Get().GetFileInRar(metadata.GetPath(), metadata.m_pathinrar, item) &&
       !item.IsFolder() &&
       CRarManager::Get().StatTurbo(metadata.GetPath(), metadata.m_pathinrar, item.Size()))
   {
@@ -318,12 +320,21 @@ void CRARControl::InvalidateTurboIndex(const std::string& archive)
 
 bool CRARControl::ArchiveList(std::vector<RARHeaderDataEx>& list)
 {
-  if (LoadTurboListing(m_path,list,m_turboCollector))
+  if (TurboEnabled() && LoadTurboListing(m_path,list,m_turboCollector))
     return true;""")
 replace("src/RarControl.cpp", "    ret = true;\n    break;\n  }\n  return ret;", """    ret = true;
     break;
   }
-  if (ret)
+  if (ret && TurboEnabled())
     SaveTurboListing(m_path,list,m_turboCollector);
   return ret;""")
+replace("vfs.rar/resources/settings.xml", '      <group id="1">\n        <setting id="unpack_compressed"', '''      <group id="1">
+        <setting id="rarturbo_enabled" type="boolean" label="30027" help="30028">
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
+        <setting id="unpack_compressed"''')
+p = root / "vfs.rar/resources/language/resource.language.en_gb/strings.po"
+with p.open("a", encoding="utf-8") as f:
+    f.write('\nmsgctxt "#30027"\nmsgid "Enable RAR Turbo (restart required)"\nmsgstr ""\n\nmsgctxt "#30028"\nmsgid "Use the experimental indexed reader. Restart Kodi after changing this setting."\nmsgstr ""\n')
 print("Experimental indexed reader integrated")

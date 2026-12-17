@@ -62,7 +62,7 @@ static int run(int argc,char** argv)
   toKodi.free_string=[](void*,char* p){free(p);};
   settings.get_temp_path=[](void*){return strdup("/tmp");};
   settings.get_user_path=[](void*){return strdup("/tmp/rar-fixtures");};
-  settings.get_setting_bool=[](void*,const char* key,bool* value){*value=unpack && std::string(key)=="unpack_compressed";return true;};
+  settings.get_setting_bool=[](void*,const char* key,bool* value){*value=std::string(key)=="rarturbo_enabled" ? !std::getenv("RAR_TURBO_DISABLED") : unpack && std::string(key)=="unpack_compressed";return true;};
   settings.get_setting_string=[](void*,const char*,char** value){*value=strdup("");return true;};
 
   KODI_ADDON_INSTANCE_INFO info{};
