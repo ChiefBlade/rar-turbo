@@ -127,7 +127,8 @@ replace("src/RarManager.cpp", "void CRarManager::ClearCache(bool force)", """std
     return nullptr;
   }
   return std::unique_ptr<rarturbo::KodiReader>(
-      new rarturbo::KodiReader(*index, std::move(backend)));
+      new rarturbo::KodiReader(*index, std::move(backend),
+          kodi::addon::GetSettingBoolean("rarturbo_read_ahead", false) ? 128*1024 : 0));
 }
 
 void CRarManager::ClearCache(bool force)""")
@@ -333,8 +334,12 @@ replace("vfs.rar/resources/settings.xml", '      <group id="1">\n        <settin
           <default>false</default>
           <control type="toggle"/>
         </setting>
+        <setting id="rarturbo_read_ahead" type="boolean" label="30029" help="30030">
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
         <setting id="unpack_compressed"''')
 p = root / "vfs.rar/resources/language/resource.language.en_gb/strings.po"
 with p.open("a", encoding="utf-8") as f:
-    f.write('\nmsgctxt "#30027"\nmsgid "Enable RAR Turbo (restart required)"\nmsgstr ""\n\nmsgctxt "#30028"\nmsgid "Use the experimental indexed reader. Restart Kodi after changing this setting."\nmsgstr ""\n')
+    f.write('\nmsgctxt "#30027"\nmsgid "Enable RAR Turbo (restart required)"\nmsgstr ""\n\nmsgctxt "#30028"\nmsgid "Use the experimental indexed reader. Restart Kodi after changing this setting."\nmsgstr ""\n\nmsgctxt "#30029"\nmsgid "Experimental read-ahead"\nmsgstr ""\n\nmsgctxt "#30030"\nmsgid "Buffer up to 128 KiB for small sequential reads within one volume. Test performance before enabling."\nmsgstr ""\n')
 print("Experimental indexed reader integrated")

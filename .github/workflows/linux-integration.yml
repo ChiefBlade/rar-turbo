@@ -101,6 +101,8 @@ jobs:
           /tmp/volume-index
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/indexed_reader.cpp -o /tmp/indexed-reader
           /tmp/indexed-reader
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/read_ahead.cpp -o /tmp/read-ahead
+          /tmp/read-ahead
       - name: Compare unmodified upstream fallback
         if: always()
         run: |
