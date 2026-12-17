@@ -19,3 +19,19 @@ Turbo, enable the Turbo setting and restart Kodi. Never run both providers.
 Rollback by disabling Turbo, enabling stock and restarting. No cache migration.
 The packager accepts staged Windows and Android builds. Android ARM64 still
 requires a real NDK build and runtime testing. iOS remains unchanged.
+
+## Android compatibility and optional sharing
+Build against the Kodi process ABI (ARMv7 or ARM64), including on 64-bit
+hardware running 32-bit Kodi. Require device tests for >4 GiB files and
+seeks past 2 and 4 GiB before proposing upstream. Android API 26 minimum
+for these development builds.
+
+Shared index is a separate per-profile preference, off by default. Local
+Turbo and local Preindex must work without any shared folder, shared
+settings or database. Off means no shared cache probes, reads or writes,
+even if a previous path remains configured. Turning off must leave local
+and remote records intact. When enabled, default to reader only. Require
+explicit writer selection and share mapping for server publication.
+On absent, inaccessible or invalid shared records fall back to local
+operation. Test off with a configured, unreachable share and assert zero
+shared I/O. This is a design requirement pending implementation.
