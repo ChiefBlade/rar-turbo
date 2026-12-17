@@ -92,7 +92,7 @@ class ServiceTests(unittest.TestCase):
         self.player = SimpleNamespace(isPlaying=Mock(return_value=False))
         self.dialog = SimpleNamespace(ok=Mock())
         xbmc = SimpleNamespace(Monitor=lambda: self.monitor, Player=lambda: self.player,
-                               getCondVisibility=Mock(return_value=False), log=Mock(), LOGINFO=1,
+                               getCondVisibility=Mock(return_value=False), getGlobalIdleTime=Mock(return_value=1000), log=Mock(), LOGINFO=1,
                                LOGWARNING=2, executeJSONRPC=rpc)
         mods = {"xbmc": xbmc, "xbmcaddon": SimpleNamespace(Addon=lambda: self.addon),
                 "xbmcgui": SimpleNamespace(Dialog=lambda: self.dialog),
@@ -436,6 +436,70 @@ class RetryTests(unittest.TestCase):
                          max_archives=1, probe=CacheProbe(None), retry=j)
         self.assertEqual(result["empty_or_failed"], 1)
         self.assertTrue(j.deferred(ROOT))
+
+class IncrementalTests(unittest.TestCase):
+    @staticmethod
+    def encoded(archive="a.part01.rar"):
+        def string(s):
+            b=s.encode()
+            return struct.pack("<Q",len(b))+b
+        payload=b"RTI1"+string(archive)+string("video.mkv")+struct.pack("<QQ",100,2)
+        for n in (archive,"a.part02.rar"):
+            payload+=string(n)+struct.pack("<QQQQ",10,50,100,1234)
+        return payload+struct.pack("<Q",zlib.crc32(payload))
+
+    def test_endpoints_and_bad_record(self):
+        from incremental import endpoints
+        data=self.encoded()
+        self.assertEqual(endpoints(data,"a.part01.rar"),[("a.part01.rar",100,1234),("a.part02.rar",100,1234)])
+        self.assertIsNone(endpoints(data[:-1]+b"x","a.part01.rar"))
+        self.assertIsNone(endpoints(self.encoded("../danger.rar"),"../danger.rar"))
+
+    def test_endpoint_stat_and_change(self):
+        from incremental import endpoint_match
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as path:
+            probe=CacheProbe(path)
+            name, _=cache_name(ROOT)
+            (Path(path)/name).write_bytes(self.encoded())
+            calls=[]
+            def stat(path):
+                calls.append(path)
+                return SimpleNamespace(st_size=lambda:100,st_mtime=lambda:1234)
+            self.assertTrue(endpoint_match(probe,ROOT,stat,lambda:True))
+            self.assertEqual(len(calls),2)
+            self.assertFalse(endpoint_match(probe,ROOT,lambda _:SimpleNamespace(st_size=lambda:101,st_mtime=lambda:1234),lambda:True))
+            self.assertIsNone(endpoint_match(probe,ROOT,stat,lambda:False))
+
+    def test_status_distinguishes_record_and_retry(self):
+        from incremental import status
+        from retry import RetryJournal
+        with tempfile.TemporaryDirectory() as path:
+            probe=CacheProbe(path)
+            name,_=cache_name(ROOT)
+            (Path(path)/name).write_bytes(self.encoded())
+            retry=RetryJournal(None,"v")
+            retry.observe(OTHER,"no_matching_record")
+            self.assertEqual(status([ROOT,OTHER],probe,retry,lambda:True),
+                             dict(total=2,indexed=1,deferred=1,pending=0,unknown=0))
+
+    def test_incremental_only_work_on_new_or_changed(self):
+        with tempfile.TemporaryDirectory() as path:
+            probe=CacheProbe(path)
+            name,_=cache_name(ROOT)
+            (Path(path)/name).write_bytes(self.encoded())
+            calls=[]
+            result=prewarm(rpc,lambda root:(calls.append(root) or ([],["x"])),
+                           lambda:True,lambda:True,probe=probe,roots=[ROOT,OTHER],
+                           unchanged=lambda root:True)
+            self.assertEqual(calls,[OTHER])
+            self.assertEqual(result["endpoint_unchanged"],1)
+            calls.clear()
+            result=prewarm(rpc,lambda root:(calls.append(root) or ([],["x"])),
+                           lambda:True,lambda:True,probe=probe,roots=[ROOT],
+                           unchanged=lambda root:False)
+            self.assertEqual(calls,[ROOT])
+            self.assertEqual(result["endpoint_changed_or_unknown"],1)
 
 if __name__ == "__main__":
     unittest.main()

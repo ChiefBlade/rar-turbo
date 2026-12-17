@@ -12,7 +12,7 @@ msgid "Enable background preindexing"
 msgstr ""
 
 msgctxt "#30002"
-msgid "List library RAR archives when idle. Limited test mode stops after one pass. Full-library mode repeats every six hours."
+msgid "List library RAR archives when idle. Limited test mode stops after one pass. Full-library mode repeats every 30 minutes."
 msgstr ""
 
 msgctxt "#30003"
@@ -28,7 +28,7 @@ msgid "Test mode: skip existing index files"
 msgstr ""
 
 msgctxt "#30006"
-msgid "Skip matching local index records in limited mode and attempt the selected number of other archives. Skipped records are not checked against source volumes. Turn off to retest the first batch. Full-library mode ignores this option."
+msgid "Skip matching local index records in limited mode and attempt the selected number of other archives. Skipped records are not checked against source volumes. Turn off to retest the first batch. Full-library mode checks endpoint metadata instead."
 msgstr ""
 
 msgctxt "#30007"
@@ -44,7 +44,7 @@ msgid "Test mode: show progress"
 msgstr ""
 
 msgctxt "#30010"
-msgid "Show background progress during the test. To stop, turn off background preindexing."
+msgid "Show test progress and full-library completion notification. To stop, turn off background preindexing."
 msgstr ""
 
 msgctxt "#30011"
@@ -53,4 +53,12 @@ msgstr ""
 
 msgctxt "#30012"
 msgid "Retry missing index records after 24 hours, failed or unconfirmed attempts after 15 minutes. Turn off to retry immediately. Existing index files take precedence."
+msgstr ""
+
+msgctxt "#30013"
+msgid "Idle delay (seconds)"
+msgstr ""
+
+msgctxt "#30014"
+msgid "Wait for inactivity before archive work. Zero disables the extra delay. Playback and library scan always pause work."
 msgstr ""

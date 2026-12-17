@@ -60,7 +60,7 @@ def library_roots(rpc, ready):
             start = end
 
 
-def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_existing=False, progress=None, retry=None, skip_deferred=True):
+def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_existing=False, progress=None, retry=None, skip_deferred=True, roots=None, unchanged=None):
     """One directory call per unique RAR root; no media opens or library writes."""
     stats = {"attempted": 0, "listed": 0, "empty_or_failed": 0}
     if probe is not None:
@@ -71,7 +71,10 @@ def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_exis
         stats["skipped_existing"] = 0
     if retry is not None:
         stats["skipped_deferred"] = 0
-    for root in library_roots(rpc, ready):
+    if unchanged is not None:
+        stats["endpoint_unchanged"] = 0
+        stats["endpoint_changed_or_unknown"] = 0
+    for root in (library_roots(rpc, ready) if roots is None else roots):
         if not ready():
             break
         before = probe.snapshot(root) if probe is not None else None
@@ -81,6 +84,13 @@ def prewarm(rpc, listdir, ready, delay, max_archives=None, probe=None, skip_exis
             if progress is not None:
                 progress("skipped", dict(stats))
             continue
+        if unchanged is not None and before[0] == "valid":
+            if unchanged(root) is True:
+                stats["endpoint_unchanged"] += 1
+                if progress is not None:
+                    progress("skipped", dict(stats))
+                continue
+            stats["endpoint_changed_or_unknown"] += 1
         if (retry is not None and skip_deferred and
                 (before is None or before[0] != "valid") and retry.deferred(root)):
             stats["skipped_deferred"] += 1

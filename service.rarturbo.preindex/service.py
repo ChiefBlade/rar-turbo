@@ -6,9 +6,10 @@ import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcvfs
-from indexer import prewarm
+from indexer import prewarm, library_roots
 from cacheprobe import CacheProbe
 from retry import RetryJournal
+from incremental import endpoint_match, status
 
 addon = xbmcaddon.Addon()
 monitor = xbmc.Monitor()
@@ -23,7 +24,9 @@ def ready():
     # A running VFS operation cannot be interrupted safely. Gate the next one.
     while not monitor.abortRequested() and enabled():
         if not player.isPlaying() and not xbmc.getCondVisibility("Library.IsScanningVideo"):
-            return True
+            seconds = idle_delay()
+            if not seconds or xbmc.getGlobalIdleTime() >= seconds:
+                return True
         if monitor.waitForAbort(5):
             return False
     return False
@@ -64,6 +67,8 @@ def test_finished(stats, limit=5):
                    "New: {created}. Updated: {updated}. Existing: {existing}.\n"
                    "No matching record: {no_matching_record}. Unconfirmed: {unconfirmed}.\n"
                    "Time: {seconds:.1f} s (including waits).").format(limit=limit, **stats)
+    if stats is not None and "library" in stats:
+        message += "\n\n" + status_text(stats["library"])
     if not stopped:
         message += "\nAutomatic reset failed; turn off preindexing manually."
     xbmcgui.Dialog().ok("RAR Turbo Preindex", message)
@@ -96,6 +101,31 @@ def retry_journal():
     return RetryJournal(None, "")
 
 
+def status_text(counts):
+    return ("Library records (not live validation): {indexed}/{total}. "
+            "Pending: {pending}. Deferred: {deferred}. Unknown: {unknown}.").format(**counts)
+
+
+def idle_delay():
+    try:
+        seconds = addon.getSettingInt("idle_delay")
+        if type(seconds) is int and 0 <= seconds <= 120:
+            return seconds
+    except Exception:
+        pass
+    return 0
+
+
+def wait_start():
+    seconds = idle_delay()
+    while ready():
+        if not seconds or xbmc.getGlobalIdleTime() >= seconds:
+            return True
+        if monitor.waitForAbort(2):
+            break
+    return False
+
+
 def test_limit():
     """Only allow bounded, known test sizes; invalid settings fall back to five."""
     try:
@@ -109,8 +139,9 @@ def test_limit():
 
 class TestProgress:
     """Optional nonmodal progress, closed on pause/abort/error."""
-    def __init__(self, limit):
-        self.limit = limit
+    def __init__(self, limit, full=False):
+        self.limit = max(1, limit)
+        self.full = full
         self.dialog = None
         self.broken = False
         self.last = None
@@ -143,6 +174,10 @@ class TestProgress:
             message = f"Archive {done + 1}/{self.limit} | Skipped {skipped} | New {stats.get('created', 0)}"
         if stats.get("skipped_deferred", 0) and phase != "discovery":
             message += f" | Deferred {stats['skipped_deferred']}"
+        if self.full:
+            done = (stats["attempted"] + stats.get("skipped_existing", 0) +
+                    stats.get("skipped_deferred", 0) + stats.get("endpoint_unchanged", 0))
+            message = f"Library {done}/{self.limit} checked | New {stats.get('created', 0)}"
         if phase == "discovery":
             message = "Finding RAR archives..."
         try:
@@ -179,18 +214,41 @@ def run_pass(limited):
                     progress.close()
                 return not monitor.waitForAbort(2) and progress_ready()
             return delay()
+        probe = cache_probe()
+        retry = retry_journal()
+        roots = list(library_roots(xbmc.executeJSONRPC, progress_ready))
+        if not progress_ready():
+            return
+        if not limited and addon.getSettingBool("show_progress"):
+            progress = TestProgress(len(roots), full=True)
+            progress_ready = progress.gate
+            progress.update("discovery", {"attempted": 0})
         stats = prewarm(xbmc.executeJSONRPC, xbmcvfs.listdir, progress_ready, wait_between,
-                        max_archives=limit, probe=cache_probe(), skip_existing=skip,
+                        max_archives=limit, probe=probe, skip_existing=skip,
                         progress=progress.update if progress is not None else None,
-                        retry=retry_journal(),
-                        skip_deferred=addon.getSettingBool("skip_deferred"))
+                        retry=retry,
+                        skip_deferred=addon.getSettingBool("skip_deferred"),
+                        roots=roots,
+                        unchanged=(lambda root: endpoint_match(probe, root, xbmcvfs.Stat, progress_ready))
+                        if not limited else None)
         stats.setdefault("skipped_existing", 0)
         stats.setdefault("skipped_deferred", 0)
+        stats["library"] = status(roots, probe, retry, progress_ready)
+        stats.setdefault("endpoint_unchanged", 0)
+        stats.setdefault("endpoint_changed_or_unknown", 0)
         stats["seconds"] = time.monotonic() - started
         xbmc.log("RAR Turbo preindex: attempted={attempted} listed={listed} "
                  "empty_or_failed={empty_or_failed} created={created} updated={updated} "
                  "existing={existing} no_matching_record={no_matching_record} "
                  "unconfirmed={unconfirmed} skipped_existing={skipped_existing} skipped_deferred={skipped_deferred} seconds={seconds:.3f}".format(**stats), xbmc.LOGINFO)
+        xbmc.log("RAR Turbo preindex: library " + status_text(stats["library"]) +
+                 " endpoint_unchanged={endpoint_unchanged} endpoint_changed_or_unknown={endpoint_changed_or_unknown}".format(**stats),
+                 xbmc.LOGINFO)
+        if not limited and enabled() and idle() and addon.getSettingBool("show_progress"):
+            try:
+                xbmcgui.Dialog().notification("RAR Turbo Preindex", status_text(stats["library"]))
+            except Exception:
+                pass
     except Exception:
         stats = None
         xbmc.log("RAR Turbo preindex: pass failed", xbmc.LOGWARNING)
@@ -208,14 +266,16 @@ def main():
                 return
             continue
         limited = not addon.getSettingBool("full_library")
+        if not wait_start():
+            continue
         run_pass(limited)
         if limited:
             continue
-        # Full-library mode alone revisits the library after six hours.
-        for _ in range(360):
+        # Full-library mode revisits library and endpoint metadata every 30 minutes.
+        for _ in range(30):
             if monitor.waitForAbort(60):
                 return
-            if not enabled():
+            if not enabled() or not addon.getSettingBool("full_library"):
                 break
 
 

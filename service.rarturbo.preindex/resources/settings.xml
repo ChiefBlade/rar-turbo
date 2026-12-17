@@ -26,6 +26,11 @@
         <setting id="skip_deferred" type="boolean" label="30011" help="30012">
           <level>0</level><default>true</default><control type="toggle"/>
         </setting>
+        <setting id="idle_delay" type="integer" label="30013" help="30014">
+          <level>0</level><default>15</default>
+          <constraints><minimum>0</minimum><step>5</step><maximum>120</maximum></constraints>
+          <control type="spinner" format="integer"/>
+        </setting>
       </group>
     </category>
   </section>
