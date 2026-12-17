@@ -19,3 +19,12 @@ Version 0.1.5: locally persists SHA256 keys of unsuccessful archive roots (no ra
 - Opt-in full-library mode takes a read-only JSON-RPC snapshot each pass and checks first/last volume size and mtime using Kodi VFS Stat against the RTI1 record. Only valid matching endpoints skip listing. Changed/unknown endpoints are listed so native code can handle invalidation. Middle-only modifications with unchanged endpoints are not detected by this check; the native full Open validation still protects playback. Never deletes or rewrites RTI from Python. No guarantees about network timestamps on all sources.
 - Automatic pass interval 30 minutes after completion; user-input inactivity gate defaults to 15 seconds (configurable 0–120 seconds). Playback/scanning remain unconditional inter-archive gates; blocked VFS calls cannot be interrupted. Full pass progress shows checked roots, not all source integrity; final nonmodal notification and log show total status. Limited mode shows total status in result dialog and still auto-disables.
 - This remains an experimental local-cache addon; shared-cache support will require native format/path changes and a subsequent compatibility update. No device test yet.
+
+## 0.2.1 development
+One Python package for Kodi 22 with Python 3. Use a separate test profile.
+Enable only vfs.rar.turbo on Windows or Android, turn on Turbo and restart
+Kodi. Integrated iOS builds keep vfs.rar. The legacy ID alone cannot
+distinguish stock from integrated Turbo. Do not run on stock vfs.rar.
+Provider selection happens once per pass. Stop the service before changing
+providers. Each provider has its own local cache and retry journal.
+Start with five archives. No server publishing or full-library rollout.

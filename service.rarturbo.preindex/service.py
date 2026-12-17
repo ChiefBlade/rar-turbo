@@ -40,7 +40,7 @@ def idle():
     return not player.isPlaying() and not xbmc.getCondVisibility("Library.IsScanningVideo")
 
 
-def test_finished(stats, limit=5):
+def test_finished(stats, limit=5, reason=None):
     """Stop the one-shot test before displaying its result."""
     if monitor.abortRequested() or not enabled():
         return
@@ -57,7 +57,7 @@ def test_finished(stats, limit=5):
     if monitor.abortRequested():
         return
     if stats is None:
-        message = "Test stopped: library query failed. See Kodi log."
+        message = reason or "Test stopped: library query failed. See Kodi log."
     else:
         stats.setdefault("skipped_deferred", 0)
         message = ("Test complete: {attempted}/{limit} archives attempted.\n"
@@ -78,9 +78,27 @@ def test_finished(stats, limit=5):
             return
 
 
-def cache_probe():
+def provider():
+    # Kodi Piers Addon(id) only resolves enabled add-ons.
+    found = {}
+    for key in ("vfs.rar", "vfs.rar.turbo"):
+        try:
+            found[key] = xbmcaddon.Addon(key)
+        except RuntimeError:
+            continue
+    if len(found) != 1:
+        raise ValueError("Enable exactly one RAR provider and restart Kodi.")
+    key, native = found.popitem()
+    if key == "vfs.rar.turbo" and not native.getSettingBool("rarturbo_enabled"):
+        raise ValueError("Enable RAR Turbo in the VFS settings and restart Kodi.")
+    # Older integrated builds have no toggle. The ID alone cannot distinguish
+    # these from stock vfs.rar, so use only on a known Turbo installation.
+    return key, native
+
+
+def cache_probe(native):
     try:
-        profile = xbmcaddon.Addon("vfs.rar").getAddonInfo("profile")
+        profile = native.getAddonInfo("profile")
         if profile:
             local = xbmcvfs.translatePath(profile)
             if local:
@@ -90,12 +108,13 @@ def cache_probe():
     return CacheProbe(None)
 
 
-def retry_journal():
+def retry_journal(key, native):
     try:
         profile = xbmcvfs.translatePath(addon.getAddonInfo("profile"))
-        version = xbmcaddon.Addon("vfs.rar").getAddonInfo("version")
+        version = native.getAddonInfo("version")
         if profile and version:
-            return RetryJournal(os.path.join(profile, "retry-v1.json"), version)
+            filename = "retry-v1.json" if key == "vfs.rar" else "retry-turbo-v1.json"
+            return RetryJournal(os.path.join(profile, filename), version)
     except Exception:
         pass
     return RetryJournal(None, "")
@@ -214,8 +233,17 @@ def run_pass(limited):
                     progress.close()
                 return not monitor.waitForAbort(2) and progress_ready()
             return delay()
-        probe = cache_probe()
-        retry = retry_journal()
+        try:
+            key, native = provider()
+        except ValueError as error:
+            xbmc.log("RAR Turbo preindex: " + str(error), xbmc.LOGWARNING)
+            if progress is not None:
+                progress.close()
+            if limited:
+                test_finished(None, limit, str(error))
+            return
+        probe = cache_probe(native)
+        retry = retry_journal(key, native)
         roots = list(library_roots(xbmc.executeJSONRPC, progress_ready))
         if not progress_ready():
             return

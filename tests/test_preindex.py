@@ -94,13 +94,49 @@ class ServiceTests(unittest.TestCase):
         xbmc = SimpleNamespace(Monitor=lambda: self.monitor, Player=lambda: self.player,
                                getCondVisibility=Mock(return_value=False), getGlobalIdleTime=Mock(return_value=1000), log=Mock(), LOGINFO=1,
                                LOGWARNING=2, executeJSONRPC=rpc)
-        mods = {"xbmc": xbmc, "xbmcaddon": SimpleNamespace(Addon=lambda: self.addon),
+        def resolve(key=None):
+            if key == "vfs.rar.turbo":
+                raise RuntimeError("disabled")
+            return self.addon
+        mods = {"xbmc": xbmc, "xbmcaddon": SimpleNamespace(Addon=resolve),
                 "xbmcgui": SimpleNamespace(Dialog=lambda: self.dialog),
                 "xbmcvfs": SimpleNamespace(listdir=Mock(return_value=([], ["x"])))}
         with patch.dict(sys.modules, mods):
             spec = importlib.util.spec_from_file_location("test_service", Path(__file__).resolve().parents[1] / "service.rarturbo.preindex/service.py")
             self.service = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(self.service)
+
+    def test_conflict_blocks_pass(self):
+        from unittest.mock import Mock
+        self.service.xbmcaddon.Addon = Mock(return_value=self.addon)
+        self.service.run_pass(True)
+        self.service.xbmcvfs.listdir.assert_not_called()
+        self.assertIn("exactly one", self.dialog.ok.call_args[0][1])
+
+    def test_no_provider(self):
+        from unittest.mock import Mock
+        self.service.xbmcaddon.Addon = Mock(side_effect=RuntimeError())
+        with self.assertRaises(ValueError):
+            self.service.provider()
+
+    def test_named_provider_profile(self):
+        from unittest.mock import Mock
+        native = Mock()
+        native.getAddonInfo.return_value = "/private/turbo"
+        native.getSettingBool.return_value = True
+        self.service.xbmcaddon.Addon = Mock(side_effect=[RuntimeError(), native])
+        self.service.xbmcvfs.translatePath = lambda path: path
+        key, active = self.service.provider()
+        self.assertEqual(key, "vfs.rar.turbo")
+        self.assertEqual(self.service.cache_probe(active).path, "/private/turbo/rarturbo-index")
+
+    def test_turbo_off(self):
+        from unittest.mock import Mock
+        native = Mock()
+        native.getSettingBool.return_value = False
+        self.service.xbmcaddon.Addon = Mock(side_effect=[RuntimeError(), native])
+        with self.assertRaisesRegex(ValueError, "Enable RAR Turbo"):
+            self.service.provider()
 
     def test_completion_disables_and_reports_real_counts(self):
         self.service.test_finished({"attempted":5,"listed":4,"empty_or_failed":1,"created":2,"updated":1,"existing":1,"no_matching_record":0,"unconfirmed":1,"seconds":12.3,"skipped_existing":3})
