@@ -1,4 +1,4 @@
-name: Windows x64 Turbo baseline
+name: Windows x64 Turbo development
 on:
   workflow_dispatch:
   push:
@@ -7,6 +7,7 @@ on:
       - '.github/workflows/windows-turbo.yml'
       - 'scripts/apply-volume-observer.py'
       - 'src/**'
+      - 'scripts/package-turbo.py'
 permissions:
   contents: read
 jobs:
@@ -62,7 +63,9 @@ jobs:
             if ([BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $offset + 4) -ne 0x8664) { throw "Not an x64 PE binary" }
           }
           New-Item -ItemType Directory -Force output | Out-Null
-          Compress-Archive -Path $addon -DestinationPath output/vfs.rar-windows-x64-baseline.zip
+          python scripts/package-turbo.py $addon output/vfs.rar.turbo-windows-x64.zip windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item scripts/package-turbo.py output/
           git -C vfs.rar diff | Out-File output/upstream.patch -Encoding utf8
           git -C vfs.rar archive --format=zip --output="$env:GITHUB_WORKSPACE/output/upstream-source.zip" HEAD
           Copy-Item scripts/apply-volume-observer.py output/
@@ -70,11 +73,11 @@ jobs:
           Copy-Item vfs.rar/LICENSE.md output/
           Copy-Item vfs.rar/lib/UnrarXLib/license.txt output/UnRAR-license.txt
           git rev-parse HEAD | Out-File output/TURBO-REVISION.txt
-          Get-FileHash output/vfs.rar-windows-x64-baseline.zip -Algorithm SHA256 | Format-List | Out-File output/SHA256.txt
+          Get-FileHash output/vfs.rar.turbo-windows-x64.zip -Algorithm SHA256 | Format-List | Out-File output/SHA256.txt
           Get-Content "$addon/addon.xml"
       - uses: actions/upload-artifact@v4
         with:
-          name: vfs-rar-windows-x64-baseline
+          name: vfs-rar-turbo-windows-x64
           path: output/
           if-no-files-found: error
           retention-days: 7

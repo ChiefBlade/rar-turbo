@@ -11,3 +11,11 @@ Planned changes and acceptance gates:
 5. Read ahead and network optimization. Bound buffers, cancel/flush on seek/close, benchmark before enabling; no concurrent SMB calls by default. Keep fallback and byte-exact tests.
 
 Windows first, iOS only once native gates pass. Windows workflow baseline is not a 22.0.6.0 release.
+
+## Separate provider packaging
+The development ZIP uses vfs.rar.turbo with its own settings section and profile.
+Keep rar:// and existing library paths. Disable stock vfs.rar before enabling
+Turbo, enable the Turbo setting and restart Kodi. Never run both providers.
+Rollback by disabling Turbo, enabling stock and restarting. No cache migration.
+The packager accepts staged Windows and Android builds. Android ARM64 still
+requires a real NDK build and runtime testing. iOS remains unchanged.
