@@ -1,4 +1,4 @@
-# Embedded RAR Turbo 22.0.5.7 for iOS ARM64
+# Embedded RAR Turbo 22.0.5.8 for iOS ARM64
 
 This test targets the separate Kodi 22 RC2 test app. The iOS workflow builds
 only the VFS and its resources. It uses pinned Kodi and upstream VFS headers,
@@ -26,3 +26,6 @@ GUI, general and filesystem. Discard that iOS kit. The 22.0.5.7 workflow passes
 the same API usage definitions to the native version probe and the iOS compiler.
 Update both the definitions and expected min/current pairs if dependencies change.
 Keep the manifest and framework at upstream version 22.0.5 for this baseline.
+
+## Shared SMB authentication (22.0.5.8)
+The shared path still excludes credentials. Try Kodi authentication first, then optionally reuse the source URL login only for an exact matching SMB host. Separate username/password settings override the automatic attempts. Kodi may store add-on settings unencrypted; leave the fields blank where possible. The add-on logs only fixed diagnostic messages for mapping, open/read, header and payload validation; Kodi core debug logging may still include sensitive URLs. No on-device result yet.

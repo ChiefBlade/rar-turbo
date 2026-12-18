@@ -48,6 +48,8 @@ jobs:
           if test -d /Applications/Xcode_16.4.app; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
           xcodebuild -version
           tar xzf tinyxml.tar.gz
+          clang++ -std=c++17 -Wall -Wextra -Werror tests/shared_index.cpp -o shared-index-test
+          ./shared-index-test
           python3 scripts/apply-volume-observer.py vfs.rar
           # Match all API usage defines normally supplied by Kodi AddonHelpers.
           api=(-DBUILD_KODI_ADDON -DADDON_GLOBAL_VERSION_MAIN_USED -DADDON_GLOBAL_VERSION_GENERAL_USED -DADDON_GLOBAL_VERSION_GUI_USED -DADDON_GLOBAL_VERSION_FILESYSTEM_USED -DADDON_INSTANCE_VERSION_VFS_USED)
@@ -103,6 +105,6 @@ jobs:
           shasum -a 256 *.dylib > SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-22.0.5.7
+          name: ios-22.0.5.8
           path: output/
           retention-days: 7

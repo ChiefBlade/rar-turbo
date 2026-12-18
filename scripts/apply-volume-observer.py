@@ -230,20 +230,34 @@ std::string Parent(const std::string& path)
   const auto pos=path.rfind('/');
   return pos==std::string::npos ? std::string{} : path.substr(0,pos+1);
 }
-std::string ReadIndexBytes(const std::string& path, size_t limit)
+std::string ReadIndexBytes(const std::string& path, size_t limit, bool shared=false)
 {
   kodi::vfs::CFile file;
-  if (path.empty() || !file.OpenFile(path,0)) return {};
+  if (path.empty() || !file.OpenFile(path,0))
+  {
+    if(shared) kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared file open failed");
+    return {};
+  }
+  if(shared) kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared file opened");
   const auto length=file.GetLength();
-  if (length<=0 || length>static_cast<int64_t>(limit)) return {};
+  if (length<=0 || length>static_cast<int64_t>(limit))
+  {
+    if(shared) kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared file length invalid");
+    return {};
+  }
   std::string data(static_cast<size_t>(length),char(0));
   size_t offset=0;
   while (offset<data.size())
   {
     auto n=file.Read(&data[offset],data.size()-offset);
-    if (n<=0 || static_cast<size_t>(n)>data.size()-offset) return {};
+    if (n<=0 || static_cast<size_t>(n)>data.size()-offset)
+    {
+      if(shared) kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared file read failed");
+      return {};
+    }
     offset+=static_cast<size_t>(n);
   }
+  if(shared) kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared file read complete");
   return data;
 }
 void WriteLocalIndex(const std::string& path,const std::string& data)
@@ -262,11 +276,15 @@ void WriteLocalIndex(const std::string& path,const std::string& data)
     kodi::vfs::DeleteFile(temporary);
 }
 bool RestoreListing(const std::string& archive, const std::string& data,
-                    std::vector<RARHeaderDataEx>& list, rarturbo::VolumeCollector& collector)
+                    std::vector<RARHeaderDataEx>& list, rarturbo::VolumeCollector& collector, bool shared=false)
 {
   const auto parent=Parent(archive);
   auto record=rarturbo::IndexCodec::Decode(data,archive.substr(parent.size()));
-  if (!record || !SimpleName(record->member)) return false;
+  if (!record || !SimpleName(record->member))
+  {
+    if(shared) kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared payload decode failed");
+    return false;
+  }
   RARHeaderDataEx header{};
   if (record->member.size()>=ASIZE(header.FileName) || record->member.size()>=ASIZE(header.FileNameW))
     return false;
@@ -279,7 +297,11 @@ bool RestoreListing(const std::string& archive, const std::string& data,
     auto full=e;
     full.volume=parent+e.volume;
     // Listing needs only endpoint metadata; OpenTurbo checks every extent.
-    if ((i==0 || i+1==extents.size()) && !rarturbo::KodiVolumeBackend::Matches(full)) return false;
+    if ((i==0 || i+1==extents.size()) && !rarturbo::KodiVolumeBackend::Matches(full))
+    {
+      if(shared) kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared endpoint metadata mismatch");
+      return false;
+    }
     candidate.Observe({full.volume,record->member,e.physical,e.length,e.volumeSize,
                        record->index.Size(),i!=0,i+1<extents.size(),true,e.modified});
   }
@@ -318,10 +340,30 @@ bool LoadTurboListing(const std::string& archive, std::vector<RARHeaderDataEx>& 
     return true;
   }
   if (!kodi::addon::GetSettingBoolean("rarturbo_shared",false)) return false;
+  using Stage=rarturbo::SharedIndex::Stage;
+  const auto diagnostic=[](Stage stage)
+  {
+    switch(stage)
+    {
+      case Stage::IdentityRejected: kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared media identity rejected"); break;
+      case Stage::FolderRejected: kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared folder rejected"); break;
+      case Stage::DefaultRead: kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared read using Kodi authentication"); break;
+      case Stage::ReusedLogin: kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared retry using same-host source login"); break;
+      case Stage::ExplicitLogin: kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared read using configured login"); break;
+      case Stage::CredentialsRejected: kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared login settings invalid"); break;
+      case Stage::NoBytes: kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared no readable bytes"); break;
+      case Stage::HeaderRejected: kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared RTS header rejected"); break;
+      case Stage::PayloadReady: kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared RTS header accepted"); break;
+    }
+  };
+  const auto reader=[](const std::string& path,size_t limit){return ReadIndexBytes(path,limit,true);};
   const auto data=rarturbo::SharedIndex::Fetch(true,archive,
       kodi::addon::GetSettingString("rarturbo_media"),
-      kodi::addon::GetSettingString("rarturbo_folder"),ReadIndexBytes);
-  if (!RestoreListing(archive,data,list,collector))
+      kodi::addon::GetSettingString("rarturbo_folder"),reader,diagnostic,
+      kodi::addon::GetSettingBoolean("rarturbo_reuse_login",true),
+      kodi::addon::GetSettingString("rarturbo_share_user"),
+      kodi::addon::GetSettingString("rarturbo_share_password"));
+  if (data.empty() || !RestoreListing(archive,data,list,collector,true))
   {
     kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared index unavailable or invalid");
     return false;
@@ -448,6 +490,17 @@ replace("vfs.rar/resources/settings.xml", '    <category id="passwords"', '''   
           <default></default><constraints><allowempty>true</allowempty></constraints>
           <control type="edit" format="string"><heading>30034</heading></control>
         </setting>
+        <setting id="rarturbo_reuse_login" type="boolean" label="30038" help="30039">
+          <default>true</default><control type="toggle"/>
+        </setting>
+        <setting id="rarturbo_share_user" type="string" label="30040" help="30042">
+          <default></default><constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"><heading>30040</heading></control>
+        </setting>
+        <setting id="rarturbo_share_password" type="string" label="30041" help="30042">
+          <default></default><constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"><heading>30041</heading><hidden>true</hidden></control>
+        </setting>
       </group>
     </category>
     <category id="passwords"''')
@@ -459,6 +512,11 @@ with (root/"vfs.rar/resources/language/resource.language.en_gb/strings.po").open
         "Shared index folder",
         "Requires RAR Turbo. Read only on a local cache miss. Restart Kodi after changes.",
         "Map a media tree, e.g. smb://server/ or smb://server/movies/. Omit credentials.",
-        "Use a trusted read-only share, e.g. smb://server/index/. One folder per media tree.",
+        "Use a trusted read-only share, e.g. smb://server/index/. One folder per media tree. Omit credentials in this path.",
+        "Reuse source SMB login on same server",
+        "Retry with the media URL login only when the configured SMB host matches exactly. Otherwise use Kodi or separate login.",
+        "Shared SMB username (optional)",
+        "Shared SMB password (optional)",
+        "Leave blank for Kodi authentication. Separate login overrides the automatic retry. Kodi stores add-on settings locally; a hidden field is not encryption.",
     ), 30031):
         f.write(f'\nmsgctxt "#{label}"\nmsgid "{message}"\nmsgstr ""\n')

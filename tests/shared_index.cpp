@@ -37,5 +37,38 @@ int main()
   bytes="RTS1\n"+id+"\n"+std::string(rarturbo::IndexCodec::MaxBytes+1,'x');
   assert(S::Fetch(true,source,root,folder,read).empty());
   assert(calls==4);
+  bytes="RTS1\n"+id+"\nRTI1";
+  std::vector<std::string> paths;
+  std::vector<S::Stage> stages;
+  auto log=[&](S::Stage s){stages.push_back(s);};
+  auto retry=[&](const std::string& path,size_t){
+    paths.push_back(path);
+    return path.find('@')==std::string::npos ? std::string{} : bytes;
+  };
+  assert(S::Fetch(true,source,root,folder,retry,log,true)=="RTI1");
+  assert(paths==std::vector<std::string>({folder+S::Name(id),
+    "smb://user:example@nas/cache/"+S::Name(id)}));
+  assert(stages==std::vector<S::Stage>({S::Stage::DefaultRead,S::Stage::ReusedLogin,S::Stage::PayloadReady}));
+  paths.clear(); stages.clear();
+  assert(S::Fetch(true,source,root,"smb://other/cache/",retry,log,true).empty());
+  assert(paths.size()==1 && paths[0].find('@')==std::string::npos);
+  paths.clear(); stages.clear();
+  assert(S::Fetch(true,source,root,folder,retry,log,false).empty());
+  assert(paths.size()==1);
+  paths.clear(); stages.clear();
+  assert(S::Fetch(true,source,root,folder,retry,log,true,"index user","a@b:/%#?")=="RTI1");
+  assert(paths==std::vector<std::string>({"smb://index%20user:a%40b%3A%2F%25%23%3F@nas/cache/"+S::Name(id)}));
+  paths.clear(); stages.clear();
+  assert(S::Fetch(true,source,root,folder,retry,log,true,"","password").empty());
+  assert(paths.empty());
+  assert(S::Fetch(true,source,root,"/tmp/cache",retry,log,true,"user","password").empty());
+  assert(paths.empty());
+  assert(S::Fetch(true,source,root,"smb://user@nas/cache/",retry,log,true).empty());
+  assert(paths.empty());
+  auto invalid=[&](const std::string& path,size_t){
+    paths.push_back(path); return std::string("invalid");
+  };
+  assert(S::Fetch(true,source,root,folder,invalid,log,true).empty());
+  assert(paths.size()==1 && stages.back()==S::Stage::HeaderRejected);
   std::cout<<S::Name(id)<<std::endl;
 }

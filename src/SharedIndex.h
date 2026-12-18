@@ -58,21 +58,88 @@ struct SharedIndex
     return "rts1-"+std::to_string(hash)+".rts";
   }
 
-  template<class Read>
+  // Credential routing is independent from the persisted identity.
+  // Never reuse source credentials for a different configured SMB host.
+  static std::string Host(const std::string& path)
+  {
+    auto clean=Clean(path,true);
+    if(clean.compare(0,6,"smb://")!=0) return {};
+    return clean.substr(6,clean.find('/',6)-6);
+  }
+
+  static std::string SourceLogin(const std::string& path)
+  {
+    if(path.compare(0,6,"smb://")!=0) return {};
+    auto slash=path.find('/',6);
+    auto at=path.find('@',6);
+    if(slash==path.npos || at==path.npos || at<=6 || at>=slash ||
+       path.find('@',at+1)<slash) return {};
+    auto login=path.substr(6,at-6);
+    if(login.find_first_of("\\?#|")!=login.npos ||
+       std::any_of(login.begin(),login.end(),[](unsigned char c){return c<=32 || c>=127;}))
+      return {};
+    return login;
+  }
+
+  static std::string EncodeLogin(const std::string& value)
+  {
+    const char* hex="0123456789ABCDEF";
+    std::string out;
+    for(unsigned char c:value)
+    {
+      if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||
+          c=='-'||c=='_'||c=='.'||c=='~') out+=static_cast<char>(c);
+      else {out+='%';out+=hex[c>>4];out+=hex[c&15];}
+    }
+    return out;
+  }
+
+  enum class Stage { IdentityRejected, FolderRejected, DefaultRead, ReusedLogin,
+                     ExplicitLogin, CredentialsRejected, NoBytes, HeaderRejected, PayloadReady };
+  struct NoLog {void operator()(Stage) const {}};
+
+  template<class Read,class Log=NoLog>
   static std::string Fetch(bool enabled,const std::string& archive,const std::string& media,
-                           const std::string& folder,Read read)
+                           const std::string& folder,Read read,Log log=Log{},
+                           bool reuse=false,const std::string& user={},const std::string& password={})
   {
     if(!enabled) return {};
     const auto id=Identity(archive,media);
     const auto dest=Root(folder);
-    if(id.empty() || dest.empty()) return {};
-    // The hash only locates a candidate. Match the complete mapped identity
-    // before handing the inner CRC-protected RTI1 to the normal decoder.
+    if(id.empty()) {log(Stage::IdentityRejected);return {};}
+    if(dest.empty()) {log(Stage::FolderRejected);return {};}
+    const auto host=Host(dest);
+    const auto name=Name(id);
     const std::string prefix="RTS1\n"+id+"\n";
-    auto data=read(dest+Name(id),prefix.size()+IndexCodec::MaxBytes);
-    if(data.compare(0,prefix.size(),prefix)!=0 || data.size()>prefix.size()+IndexCodec::MaxBytes)
-      return {};
+    const auto limit=prefix.size()+IndexCodec::MaxBytes;
+    std::string data;
+    if(!user.empty() || !password.empty())
+    {
+      if(host.empty() || user.empty() || user.size()>1024 || password.size()>1024 ||
+         user.find(char(0))!=user.npos || password.find(char(0))!=password.npos)
+      {log(Stage::CredentialsRejected);return {};}
+      log(Stage::ExplicitLogin);
+      data=read("smb://"+EncodeLogin(user)+":"+EncodeLogin(password)+"@"+dest.substr(6)+name,limit);
+    }
+    else
+    {
+      log(Stage::DefaultRead);
+      data=read(dest+name,limit);
+      if(data.empty() && reuse && !host.empty() && host==Host(archive))
+      {
+        const auto login=SourceLogin(archive);
+        if(!login.empty())
+        {
+          log(Stage::ReusedLogin);
+          data=read("smb://"+login+"@"+dest.substr(6)+name,limit);
+        }
+      }
+    }
+    if(data.empty()) {log(Stage::NoBytes);return {};}
+    if(data.compare(0,prefix.size(),prefix)!=0 || data.size()>limit)
+    {log(Stage::HeaderRejected);return {};}
     data.erase(0,prefix.size());
+    log(Stage::PayloadReady);
     return data;
   }
 };
