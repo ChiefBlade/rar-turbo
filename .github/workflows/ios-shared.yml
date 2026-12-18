@@ -22,7 +22,7 @@ jobs:
           path: tinyxml.tar.gz
   addon:
     needs: source
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
