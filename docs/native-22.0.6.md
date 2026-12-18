@@ -34,8 +34,33 @@ and remote records intact. When enabled, default to reader only. Require
 explicit writer selection and share mapping for server publication.
 On absent, inaccessible or invalid shared records fall back to local
 operation. Test off with a configured, unreachable share and assert zero
-shared I/O. This is a design requirement pending implementation.
+shared I/O. See the development implementation below.
 
 22.0.5.5 standalone package revision removes archive and member paths from
 upstream VFS diagnostics, including stderr. Kodi core and other add-ons
 can still log private data. Do not share unfiltered logs.
+
+## 22.0.5.6 optional reader
+The Shared index category is disabled by default. Local RTI1 hits always
+win. Set Media root to the explicitly mapped local prefix, e.g.
+smb://server/ or smb://server/movies/ and Shared index folder to the
+trusted read-only folder exported by Preindex 0.2.3. Never enter logins.
+Use a separate folder for each mapped tree. Restart after changes.
+For the same SMB paths on both hosts use identical roots. For aliases,
+everything below the two roots must match byte for byte including case.
+For a first test, use five items and a client without those local records.
+Look for "RAR Turbo: shared index restored" in the client's info log.
+No network probes for shared indexes occur when disabled.
+
+The file rts1-<decimal FNV1a64 of relative UTF-8 path>.rts contains
+RTS1, LF, the exact relative path, LF and one bounded RTI1. No source
+server, login or parent taken from the record is used to open media.
+Credentials are stripped before mapping. Ambiguous paths including percent
+escapes are skipped. The publisher must be trusted. The filename hash
+only locates a candidate. The relative path must match exactly. CRC32
+detects accidental corruption of the inner record and is not authentication.
+Listing checks both endpoints before local import. Full validation on open
+and per-volume guards remain. If validation fails, skip cached listings
+until re-indexed in this session. Missing or bad records fall back to
+archive discovery. A disconnected SMB server may incur a Kodi VFS timeout.
+Hardware and live SMB acceptance are pending. No iOS package change.
