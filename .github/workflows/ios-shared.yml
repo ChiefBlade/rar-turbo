@@ -1,0 +1,81 @@
+name: iOS embedded RAR Turbo
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/ios-shared-22.0.5.6]
+    paths: ['.github/workflows/ios-shared.yml']
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -qq
+          apt-get source tinyxml
+          mv tinyxml-*/ tiny
+          tar czf tinyxml.tar.gz tiny
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinyxml
+          path: tinyxml.tar.gz
+  addon:
+    needs: source
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xbmc/xbmc
+          ref: d686683a55d50e576dd282f53fb2bf9914931b38
+          path: xbmc
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xbmc/vfs.rar
+          ref: 76c0bc985b58d72dc541428a8b2918efc8b26d0a
+          path: vfs.rar
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tinyxml
+      - run: |
+          set -euo pipefail
+          if test -d /Applications/Xcode_16.4.app; then export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer; fi
+          xcodebuild -version
+          tar xzf tinyxml.tar.gz
+          python3 scripts/apply-volume-observer.py vfs.rar
+          cd vfs.rar
+          sed -i '' 's/"rarturbo_enabled", false/"rarturbo_enabled", true/' src/RarControl.h
+          sed -i '' '/id="rarturbo_enabled"/{n;s/false/true/;}' vfs.rar/resources/settings.xml
+          mkdir ../output
+          lib=../output/vfs.rar.22.0.5.dylib
+          sources=$(sed -n '/^set(SOURCES/,/volume.cpp)/p' lib/UnrarXLib/CMakeLists.txt | grep -Eo '[a-z0-9_]+\.cpp' | sed 's@^@lib/UnrarXLib/@')
+          xcrun --sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=12.0 -std=c++17 -O3 -dynamiclib \
+            -install_name @rpath/vfs.rar.22.0.dylib -compatibility_version 22.0.0 -current_version 22.0.5 \
+            -DBUILD_KODI_ADDON -DTARGET_POSIX -DTARGET_DARWIN -DTARGET_DARWIN_IOS -DTARGET_DARWIN_EMBEDDED -DTIXML_USE_STL \
+            -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -D__STDC_FORMAT_MACROS -DRARDLL -DSILENT \
+            -I../xbmc/xbmc/addons/kodi-dev-kit/include -I../tiny -Ilib/UnrarXLib \
+            src/*.cpp $sources ../tiny/{tinyxml,tinyxmlparser,tinyxmlerror,tinystr}.cpp -o "$lib"
+          cp -R vfs.rar/resources ../output/
+          git archive --format=zip --output=../output/upstream-source.zip HEAD
+          git diff > ../output/upstream.patch
+          cp LICENSE.md lib/UnrarXLib/license.txt ../output/
+          cd ..
+          cp -R src scripts tinyxml.tar.gz .github/workflows/ios-shared.yml output/
+          git rev-parse HEAD > output/TURBO-REVISION.txt
+          cd output
+          xcrun vtool -show-build *.dylib | tee build.txt
+          otool -L *.dylib | tee links.txt
+          nm -gU *.dylib > symbols.txt
+          grep ' _ADDON_Create$' symbols.txt
+          shasum -a 256 *.dylib > SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-22.0.5.6
+          path: output/
+          retention-days: 7
