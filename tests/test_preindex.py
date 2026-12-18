@@ -566,5 +566,84 @@ class IncrementalTests(unittest.TestCase):
             self.assertEqual(calls,[ROOT])
             self.assertEqual(result["endpoint_changed_or_unknown"],1)
 
+
+class PublisherTests(unittest.TestCase):
+    def setUp(self):
+        from publisher import Publisher, filename
+        from types import SimpleNamespace
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.probe = CacheProbe(temp.name)
+        self.root = ROOT.replace("server", "user%3aexample%40server")
+        self.local = self.folder / cache_name(self.root)[0]
+        self.local.write_bytes(IncrementalTests.encoded())
+        self.target = self.folder / filename(b"video/a.part01.rar")
+        self.live = lambda _: SimpleNamespace(st_size=lambda:100, st_mtime=lambda:1234)
+        self.publisher = Publisher(self.probe,"smb://server/",temp.name,self.live,lambda:True)
+
+    def test_exact_key_no_credentials(self):
+        from publisher import identity, filename, mapped_root
+        self.assertEqual(filename(b"A/film.rar"),"rts1-9491737957441381700.rts")
+        self.assertEqual(identity("D:/Films/A/film.rar",mapped_root("D:\\Films")),b"A/film.rar")
+        self.assertEqual(self.publisher.publish(self.root),"published")
+        self.assertEqual(self.target.read_bytes(),b"RTS1\nvideo/a.part01.rar\n"+self.local.read_bytes())
+        self.assertEqual(self.publisher.publish(self.root),"identical")
+
+    def test_wrong_mapping_and_traversal(self):
+        from publisher import identity, mapped_root
+        for path in ["smb://server2/movie.rar","smb://server/../movie.rar",
+                     "smb://server/a%2fb.rar","smb://server/a.rar|token"]:
+            with self.assertRaises(ValueError):
+                identity(path,"smb://server/")
+        with self.assertRaises(ValueError):
+            mapped_root("smb://user@server/")
+
+    def test_collision_and_lock(self):
+        lock = Path(str(self.target)+".lock")
+        lock.mkdir()
+        self.publisher(self.root)
+        self.assertTrue(lock.is_dir())
+        lock.rmdir()
+        self.target.write_bytes(b"RTS1\nother/a.part01.rar\n")
+        self.publisher(self.root)
+        self.assertEqual(self.publisher.counts["not_published"],2)
+        self.assertEqual(self.target.read_bytes(),b"RTS1\nother/a.part01.rar\n")
+
+    def test_bad_stale_aborted_and_failed_publish(self):
+        from unittest.mock import patch
+        self.target.write_bytes(b"RTS1\nvideo/a.part01.rar\nprevious")
+        self.local.write_bytes(b"corrupt")
+        self.publisher(self.root)
+        self.local.write_bytes(IncrementalTests.encoded())
+        from types import SimpleNamespace
+        self.publisher.stat = lambda _: SimpleNamespace(st_size=lambda:101,st_mtime=lambda:1234)
+        self.publisher(self.root)
+        self.publisher.stat = self.live
+        self.publisher.active = lambda:False
+        self.publisher(self.root)
+        self.publisher.active = lambda:True
+        with patch("publisher.os.replace",side_effect=OSError()):
+            self.publisher(self.root)
+        self.assertEqual(self.publisher.counts["not_published"],4)
+        self.assertEqual(self.target.read_bytes(),b"RTS1\nvideo/a.part01.rar\nprevious")
+        self.assertEqual(set(self.folder.iterdir()),{self.local,self.target})
+
+    def test_limited_and_full(self):
+        def run(**kwargs):
+            return prewarm(None,lambda _: ([],["movie"]),lambda:True,lambda:True,
+                           probe=self.probe,roots=[self.root],**kwargs)
+        run()
+        self.assertFalse(self.target.exists())
+        run(skip_existing=True,publish=self.publisher)
+        self.assertFalse(self.target.exists())
+        run(max_archives=1,publish=self.publisher)
+        self.assertTrue(self.target.exists())
+        self.target.unlink()
+        stats=run(unchanged=lambda _:True,publish=self.publisher)
+        self.assertEqual(stats["attempted"],0)
+        self.assertTrue(self.target.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -36,5 +36,20 @@
         </setting>
       </group>
     </category>
+    <category id="publisher" label="30017">
+      <group id="1">
+        <setting id="publish_shared" type="boolean" label="30018" help="30021">
+          <default>false</default><control type="toggle"/>
+        </setting>
+        <setting id="publish_media" type="string" label="30019" help="30022">
+          <default></default><constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"><heading>30019</heading></control>
+        </setting>
+        <setting id="publish_folder" type="string" label="30020" help="30023">
+          <default></default><constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"><heading>30020</heading></control>
+        </setting>
+      </group>
+    </category>
   </section>
 </settings>

@@ -70,3 +70,31 @@ msgstr ""
 msgctxt "#30016"
 msgid "After the test, query the rest of the library to count index records. This can take time on large libraries."
 msgstr ""
+
+msgctxt "#30017"
+msgid "Shared index"
+msgstr ""
+
+msgctxt "#30018"
+msgid "Publish shared indexes (experimental)"
+msgstr ""
+
+msgctxt "#30019"
+msgid "Media root"
+msgstr ""
+
+msgctxt "#30020"
+msgid "Local output folder"
+msgstr ""
+
+msgctxt "#30021"
+msgid "Enable on one trusted server only. Disable skipping existing indexes to republish in test mode."
+msgstr ""
+
+msgctxt "#30022"
+msgid "Enter the library prefix without credentials, e.g. smb://server/ or smb://server/movies/."
+msgstr ""
+
+msgctxt "#30023"
+msgid "Existing local directory shared read-only with clients. Use one directory per media tree."
+msgstr ""

@@ -10,6 +10,7 @@ from indexer import prewarm, library_roots
 from cacheprobe import CacheProbe
 from retry import RetryJournal
 from incremental import endpoint_match, status
+from publisher import Publisher
 
 addon = xbmcaddon.Addon()
 monitor = xbmc.Monitor()
@@ -67,6 +68,8 @@ def test_finished(stats, limit=5, reason=None):
                    "New: {created}. Updated: {updated}. Existing: {existing}.\n"
                    "No matching record: {no_matching_record}. Unconfirmed: {unconfirmed}.\n"
                    "Time: {seconds:.1f} s (including waits).").format(limit=limit, **stats)
+    if stats is not None and "publication" in stats:
+        message += "\n" + stats["publication"]
     if stats is not None and "library" in stats:
         message += "\n\n" + status_text(stats["library"])
     if not stopped:
@@ -247,6 +250,16 @@ def run_pass(limited):
                 test_finished(None, limit, str(error))
             return
         probe = cache_probe(native)
+        publish = None
+        if addon.getSettingBool("publish_shared"):
+            try:
+                def active():
+                    return (enabled() and addon.getSettingBool("publish_shared") and
+                            not monitor.abortRequested() and idle())
+                publish = Publisher(probe, addon.getSettingString("publish_media"),
+                                    addon.getSettingString("publish_folder"), xbmcvfs.Stat, active)
+            except Exception:
+                xbmc.log("RAR Turbo preindex: check publisher mapping and local output folder", xbmc.LOGWARNING)
         retry = retry_journal(key, native)
         rpc_time = 0.0
         pages = 0
@@ -282,9 +295,15 @@ def run_pass(limited):
                         progress=progress.update if progress is not None else None,
                         retry=retry,
                         skip_deferred=addon.getSettingBool("skip_deferred"),
-                        roots=roots,
+                        roots=roots, publish=publish,
                         unchanged=(lambda root: endpoint_match(probe, root, xbmcvfs.Stat, progress_ready))
                         if not limited else None)
+        if publish is not None:
+            stats["publication"] = ("Shared: published={published} identical={identical} "
+                                    "not_published={not_published}").format(**publish.counts)
+            xbmc.log("RAR Turbo preindex: " + stats["publication"], xbmc.LOGINFO)
+        elif addon.getSettingBool("publish_shared"):
+            stats["publication"] = "Sharing inactive. Check media root and local folder."
         stats.setdefault("skipped_existing", 0)
         stats.setdefault("skipped_deferred", 0)
         if not limited or addon.getSettingBool("test_total"):

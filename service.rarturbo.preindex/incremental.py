@@ -6,7 +6,7 @@ from urllib.parse import unquote
 from cacheprobe import cache_name, record_digest, MAX_BYTES
 
 
-def endpoints(data, archive):
+def endpoints(data, archive, all_volumes=False):
     if not record_digest(data, archive):
         return None
     end = len(data) - 8
@@ -29,6 +29,8 @@ def endpoints(data, archive):
         pos += n
         if s in (".", "..") or any(c in s for c in "/\\:\x00?#"):
             raise ValueError()
+        if all_volumes and any(ord(c)<32 or ord(c)>=127 or c in "@%|" for c in s):
+            raise ValueError()
         return s
     try:
         if name() != archive:
@@ -48,7 +50,7 @@ def endpoints(data, archive):
                 return None
             seen.add(volume)
             actual_total += length
-            if i in (0, count - 1):
+            if all_volumes or i in (0, count - 1):
                 result.append((volume, size, modified))
         if pos != end or actual_total != total:
             return None

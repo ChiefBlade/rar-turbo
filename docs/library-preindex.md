@@ -35,3 +35,31 @@ Enable test_total to finish counting the entire collection after the test.
 By default the dialog shows only test results. Full mode is unchanged.
 Timing logs report library page count, cumulative JSON-RPC time and elapsed
 time to first listing (-1 if none). Never send raw Kodi logs.
+
+## 0.2.3 optional single publisher (development)
+Use one server with a pre-created, private local output directory on a
+filesystem with atomic same-directory replace. Grant only the server write
+access. Clients must have read-only access. This exposes relative library
+names and metadata to anyone who can read the directory. Do not put it
+in a media scan path or use a public share. No database changes.
+
+On the server leave native shared reading off. Enable Publish shared indexes
+in the service only, map the exact credential-free media root (for example
+smb://server/ to cover all its shares), and set Local output folder to
+the local directory. Test with five and disable skip_existing to re-list
+previously indexed items. No extra VFS upgrade needed for RTI1 on the server.
+Publication counts are independent from local creation. Identical records
+are skipped. A full pass also considers endpoint-unchanged records.
+Publication validates every volume before replacing a changed record.
+A lock directory serializes each key. An interrupted writer may leave a
+.lock directory. Inspect it only with the publisher stopped. Never remove
+another active writer's lock. A malformed or conflicting identity is left
+untouched. No automatic deletion or pruning.
+
+Readers require the native 22.0.5.6 development package. Configure its
+Shared index category with the equivalent media root and the read-only SMB
+path to that directory. Restart Kodi. Keep the service publisher disabled
+on clients. Check for "RAR Turbo: shared index restored" on a local miss.
+Roll back by disabling publishing and reading, then restarting. Copies
+already imported remain ordinary local RTI1 files. Verify a small test
+on hardware before any full pass.
