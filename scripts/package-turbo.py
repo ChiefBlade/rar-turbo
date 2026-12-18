@@ -28,7 +28,7 @@ def package(root, target, platform):
     manifest.set("id", ID)
     manifest.set("name", "RAR archive support (Turbo)")
     # Independent package revision. Keep binary API dependencies unchanged.
-    manifest.set("version", "22.0.5.5")
+    manifest.set("version", "22.0.5.6")
     overrides = {xml: manifest, settings: config}
     with ZipFile(target, "x", ZIP_DEFLATED) as out:
         for path in sorted(root.rglob("*")):

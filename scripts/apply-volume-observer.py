@@ -12,7 +12,7 @@ def replace(path, old, new):
     if s.count(old) != 1:
         raise RuntimeError(f"Unexpected source: {path}")
     p.write_text(s.replace(old, new))
-for name in ("VolumeIndex.h", "VolumeCollector.h", "IndexedReader.h", "KodiVolumeBackend.h", "IndexCodec.h"):
+for name in ("VolumeIndex.h", "VolumeCollector.h", "IndexedReader.h", "KodiVolumeBackend.h", "IndexCodec.h", "SharedIndex.h"):
     shutil.copyfile(project / "src" / name, root / "src" / name)
 replace("lib/UnrarXLib/dll.cpp", '#include "rar.hpp"', '#include "rar.hpp"\n#include "../../src/VolumeCollector.h"\n#include <kodi/Filesystem.h>')
 replace("lib/UnrarXLib/dll.cpp", "  int HeaderSize;", """  int HeaderSize;
@@ -206,7 +206,7 @@ replace("src/RarFile.cpp", """  kodiLog(ADDON_LOG_DEBUG, "RAR Turbo: Stat begin"
   RARContext* ctx = static_cast<RARContext*>(Open(url));""")
 # Persist only simple single-member stored archives. Keep credentials out of
 # the record: all volume names are relative to the currently requested parent.
-replace("src/RarControl.cpp", '#include "Helpers.h"', '#include "Helpers.h"\n#include "IndexCodec.h"')
+replace("src/RarControl.cpp", '#include "Helpers.h"', '#include "Helpers.h"\n#include "IndexCodec.h"\n#include "SharedIndex.h"\n#include <set>\n#include <mutex>')
 replace("src/RarControl.cpp", "bool CRARControl::ArchiveList(std::vector<RARHeaderDataEx>& list)\n{", """namespace
 {
 std::string TurboCachePath(const std::string& archive)
@@ -230,18 +230,40 @@ std::string Parent(const std::string& path)
   const auto pos=path.rfind('/');
   return pos==std::string::npos ? std::string{} : path.substr(0,pos+1);
 }
-bool LoadTurboListing(const std::string& archive, std::vector<RARHeaderDataEx>& list,
-                      rarturbo::VolumeCollector& collector)
+std::string ReadIndexBytes(const std::string& path, size_t limit)
 {
-  if (!list.empty()) return false;
-  const auto path=TurboCachePath(archive);
-  if (path.empty()) return false;
   kodi::vfs::CFile file;
-  if (!file.OpenFile(path,0)) return false;
+  if (path.empty() || !file.OpenFile(path,0)) return {};
   const auto length=file.GetLength();
-  if (length<=0 || length>static_cast<int64_t>(rarturbo::IndexCodec::MaxBytes)) return false;
+  if (length<=0 || length>static_cast<int64_t>(limit)) return {};
   std::string data(static_cast<size_t>(length),char(0));
-  if (file.Read(&data[0],data.size())!=length) return false;
+  size_t offset=0;
+  while (offset<data.size())
+  {
+    auto n=file.Read(&data[offset],data.size()-offset);
+    if (n<=0 || static_cast<size_t>(n)>data.size()-offset) return {};
+    offset+=static_cast<size_t>(n);
+  }
+  return data;
+}
+void WriteLocalIndex(const std::string& path,const std::string& data)
+{
+  if (path.empty() || data.empty()) return;
+  // Local profile cache: write a staging file before publishing.
+  // Cache operations run under the manager lock. A failed publish is harmless.
+  const auto temporary=path+".tmp";
+  kodi::vfs::CFile file;
+  if (!file.OpenFileForWrite(temporary,true)) return;
+  const bool complete=file.Write(data.data(),data.size())==static_cast<ssize_t>(data.size());
+  file.Close();
+  if (complete && kodi::vfs::RenameFile(temporary,path))
+    kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: persistent index saved");
+  else
+    kodi::vfs::DeleteFile(temporary);
+}
+bool RestoreListing(const std::string& archive, const std::string& data,
+                    std::vector<RARHeaderDataEx>& list, rarturbo::VolumeCollector& collector)
+{
   const auto parent=Parent(archive);
   auto record=rarturbo::IndexCodec::Decode(data,archive.substr(parent.size()));
   if (!record || !SimpleName(record->member)) return false;
@@ -270,7 +292,42 @@ bool LoadTurboListing(const std::string& archive, std::vector<RARHeaderDataEx>& 
   header.Method=0x30;
   list.push_back(header);
   collector=std::move(candidate);
-  kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: persistent index restored");
+  return true;
+}
+// After a stale middle volume, insist on
+// native discovery before retrying any shared record for this archive.
+std::mutex rejectionLock;
+std::set<size_t> rejectedShared;
+bool Rejected(const std::string& archive,int change=0)
+{
+  const auto key=std::hash<std::string>{}(archive);
+  std::lock_guard<std::mutex> guard(rejectionLock);
+  if (change<0) rejectedShared.erase(key);
+  if (change>0) rejectedShared.insert(key);
+  return rejectedShared.count(key)!=0;
+}
+bool LoadTurboListing(const std::string& archive, std::vector<RARHeaderDataEx>& list,
+                      rarturbo::VolumeCollector& collector)
+{
+  if (!list.empty()) return false;
+  const auto path=TurboCachePath(archive);
+  if (Rejected(archive)) return false;
+  if (RestoreListing(archive,ReadIndexBytes(path,rarturbo::IndexCodec::MaxBytes),list,collector))
+  {
+    kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: persistent index restored");
+    return true;
+  }
+  if (!kodi::addon::GetSettingBoolean("rarturbo_shared",false)) return false;
+  const auto data=rarturbo::SharedIndex::Fetch(true,archive,
+      kodi::addon::GetSettingString("rarturbo_media"),
+      kodi::addon::GetSettingString("rarturbo_folder"),ReadIndexBytes);
+  if (!RestoreListing(archive,data,list,collector))
+  {
+    kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared index unavailable or invalid");
+    return false;
+  }
+  WriteLocalIndex(path,data);
+  kodiLog(ADDON_LOG_INFO,"RAR Turbo: shared index restored");
   return true;
 }
 void SaveTurboListing(const std::string& archive,const std::vector<RARHeaderDataEx>& list,
@@ -299,17 +356,8 @@ void SaveTurboListing(const std::string& archive,const std::vector<RARHeaderData
   auto data=rarturbo::IndexCodec::Encode(record);
   const auto path=TurboCachePath(archive);
   if (data.empty() || path.empty()) return;
-  // Local profile cache: write a staging file before publishing.
-  // Cache operations run under the manager lock. A failed publish is harmless.
-  const auto temporary=path+".tmp";
-  kodi::vfs::CFile file;
-  if (!file.OpenFileForWrite(temporary,true)) return;
-  const bool complete=file.Write(data.data(),data.size())==static_cast<ssize_t>(data.size());
-  file.Close();
-  if (complete && kodi::vfs::RenameFile(temporary,path))
-    kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: persistent index saved");
-  else
-    kodi::vfs::DeleteFile(temporary);
+  WriteLocalIndex(path,data);
+  Rejected(archive,-1);
 }
 }
 
@@ -317,6 +365,7 @@ void CRARControl::InvalidateTurboIndex(const std::string& archive)
 {
   const auto path=TurboCachePath(archive);
   if (!path.empty()) kodi::vfs::DeleteFile(path);
+  Rejected(archive,1);
 }
 
 bool CRARControl::ArchiveList(std::vector<RARHeaderDataEx>& list)
@@ -385,3 +434,31 @@ for path in (root / "src").glob("Rar*.cpp"):
         if '%s' in fmt and (fmt.count('%s') != 1 or not args.strip().startswith(', __func__')):
             raise RuntimeError(f"Unreviewed string in {path.name}")
     path.write_text(source)
+
+replace("vfs.rar/resources/settings.xml", '    <category id="passwords"', '''    <category id="shared" label="30031">
+      <group id="1">
+        <setting id="rarturbo_shared" type="boolean" label="30032" help="30035">
+          <default>false</default><control type="toggle"/>
+        </setting>
+        <setting id="rarturbo_media" type="string" label="30033" help="30036">
+          <default></default><constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"><heading>30033</heading></control>
+        </setting>
+        <setting id="rarturbo_folder" type="string" label="30034" help="30037">
+          <default></default><constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"><heading>30034</heading></control>
+        </setting>
+      </group>
+    </category>
+    <category id="passwords"''')
+with (root/"vfs.rar/resources/language/resource.language.en_gb/strings.po").open("a") as f:
+    for label, message in enumerate((
+        "Shared index",
+        "Read shared indexes (experimental)",
+        "Media root",
+        "Shared index folder",
+        "Requires RAR Turbo. Read only on a local cache miss. Restart Kodi after changes.",
+        "Map a media tree, e.g. smb://server/ or smb://server/movies/. Omit credentials.",
+        "Use a trusted read-only share, e.g. smb://server/index/. One folder per media tree.",
+    ), 30031):
+        f.write(f'\nmsgctxt "#{label}"\nmsgid "{message}"\nmsgstr ""\n')

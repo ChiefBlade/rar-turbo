@@ -13,7 +13,11 @@
 #include <atomic>
 #include <chrono>
 static std::atomic<size_t> opens{0},activated{0},stats{0};
-static bool unpack=false;
+static bool unpack=false, sharing=false;
+static int sharedHits=0;
+#if __has_include("SharedIndex.h")
+#include "SharedIndex.h"
+#endif
 static FILE* AsFile(void* f){return static_cast<FILE*>(f);}
 static int run(int argc,char** argv)
 {
@@ -24,7 +28,7 @@ static int run(int argc,char** argv)
   AddonGlobalInterface iface{};
   iface.toKodi=&toKodi;
   toKodi.kodi_filesystem=&fs;
-  toKodi.addon_log_msg=[](void*,int,const char* msg){if(std::string(msg).find("RAR Turbo: indexed reader active")!=std::string::npos) ++activated;};
+  toKodi.addon_log_msg=[](void*,int,const char* msg){if(std::string(msg).find("RAR Turbo: indexed reader active")!=std::string::npos) ++activated; if(std::string(msg).find("shared index restored")!=std::string::npos) ++sharedHits;};
   kodi::addon::CPrivateBase::m_interface=&iface;
   fs.file_exists=[](void*,const char* path,bool){struct stat s{};return stat(path,&s)==0;};
   fs.stat_file=[](void*,const char* path,STAT_STRUCTURE* out){
@@ -62,8 +66,10 @@ static int run(int argc,char** argv)
   toKodi.free_string=[](void*,char* p){free(p);};
   settings.get_temp_path=[](void*){return strdup("/tmp");};
   settings.get_user_path=[](void*){return strdup("/tmp/rar-fixtures");};
-  settings.get_setting_bool=[](void*,const char* key,bool* value){*value=std::string(key)=="rarturbo_enabled" ? !std::getenv("RAR_TURBO_DISABLED") : unpack && std::string(key)=="unpack_compressed";return true;};
-  settings.get_setting_string=[](void*,const char*,char** value){*value=strdup("");return true;};
+  settings.get_setting_bool=[](void*,const char* key,bool* value){*value=std::string(key)=="rarturbo_enabled" ? !std::getenv("RAR_TURBO_DISABLED") : std::string(key)=="rarturbo_shared" ? sharing : unpack && std::string(key)=="unpack_compressed";return true;};
+  settings.get_setting_string=[](void*,const char* key,char** value){
+    *value=strdup(std::string(key)=="rarturbo_media" ? "/tmp/rar-fixtures/" :
+                  std::string(key)=="rarturbo_folder" ? "/tmp/rar-fixtures/shared/" : "");return true;};
 
   KODI_ADDON_INSTANCE_INFO info{};
   info.type=ADDON_INSTANCE_VFS;
@@ -225,6 +231,36 @@ static int run(int argc,char** argv)
     assert(api.close(&vfs,h));
     std::cout<<"Persistent index restored after RAM cache clear, end byte matches\n";
 
+#if __has_include("SharedIndex.h")
+    addon.DisconnectAll();
+    const auto id=rarturbo::SharedIndex::Identity(argv[1],"/tmp/rar-fixtures/");
+    assert(!id.empty());
+    const auto share=std::filesystem::path("/tmp/rar-fixtures/shared");
+    std::filesystem::create_directories(share);
+    const auto remote=share/rarturbo::SharedIndex::Name(id);
+    {
+      std::ofstream dst(remote,std::ios::binary);
+      std::ifstream src(cache,std::ios::binary);
+      dst<<"RTS1\n"<<id<<"\n"<<src.rdbuf();
+      assert(dst.good());
+    }
+    std::filesystem::remove(cache);
+    sharing=true;
+    const auto count=activated.load();
+    h=api.open(&vfs,&url);
+    assert(h && sharedHits==1 && activated==count+1);
+    assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));
+    assert(api.read(&vfs,h,out.data(),1)==1 && out[0]==expected.back());
+    assert(api.close(&vfs,h));
+    assert(std::filesystem::file_size(cache)>32);
+    addon.DisconnectAll();
+    std::filesystem::remove(cache);
+    std::ofstream(remote,std::ios::binary)<<"RTS1\n"<<id<<"\ndamaged";
+    h=api.open(&vfs,&url);
+    assert(h && sharedHits==1 && activated==count+2);
+    assert(api.close(&vfs,h));
+    std::cout<<"Shared import and corrupt record fallback passed\n";
+#endif
   }
   addon.DisconnectAll();
   if(fallback) std::cout<<"Fallback sequential byte comparison and reopen passed\n";
