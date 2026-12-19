@@ -25,6 +25,10 @@ jobs:
           repository: xbmc/vfs.rar
           ref: 76c0bc985b58d72dc541428a8b2918efc8b26d0a
           path: vfs.rar
+      - name: Batch validation prototype tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/batch_validation.cpp -o /tmp/batch-validation
+          /tmp/batch-validation
       - name: Apply integration
         run: python3 scripts/apply-volume-observer.py vfs.rar
       - name: Dependencies
