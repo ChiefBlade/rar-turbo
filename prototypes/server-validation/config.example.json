@@ -1,0 +1,9 @@
+{
+  "bind": "127.0.0.1",
+  "media_root": "smb://server/",
+  "shared_folder": "D:/KodiIndexes",
+  "shares": {
+    "Films": "D:/Films",
+    "Series": "E:/Series"
+  }
+}

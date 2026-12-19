@@ -12,8 +12,11 @@ def replace(path, old, new):
     if s.count(old) != 1:
         raise RuntimeError(f"Unexpected source: {path}")
     p.write_text(s.replace(old, new))
-for name in ("VolumeIndex.h", "VolumeCollector.h", "IndexedReader.h", "KodiVolumeBackend.h", "IndexCodec.h", "SharedIndex.h"):
+for name in ("VolumeIndex.h", "VolumeCollector.h", "IndexedReader.h", "KodiVolumeBackend.h", "IndexCodec.h", "SharedIndex.h", "RemoteProtocol.h", "RemoteUdp.h", "RemoteValidation.h", "RemoteValidation.cpp"):
     shutil.copyfile(project / "src" / name, root / "src" / name)
+replace("CMakeLists.txt", "                src/RarPassword.cpp)", "                src/RarPassword.cpp\n                src/RemoteValidation.cpp)")
+replace("CMakeLists.txt", "set(DEPLIBS unrarxlib ${TINYXML_LIBRARIES})",
+        "set(DEPLIBS unrarxlib ${TINYXML_LIBRARIES})\nif(WIN32)\n  list(APPEND DEPLIBS ws2_32 bcrypt)\nendif()")
 replace("lib/UnrarXLib/dll.cpp", '#include "rar.hpp"', '#include "rar.hpp"\n#include "../../src/VolumeCollector.h"\n#include <kodi/Filesystem.h>')
 replace("lib/UnrarXLib/dll.cpp", "  int HeaderSize;", """  int HeaderSize;
   rarturbo::VolumeCollector* TurboCollector = nullptr;""")
@@ -68,7 +71,7 @@ body = body.replace("    D->DirTarget=hd->DirTarget;", "    D->DirTarget=hd->Dir
 s = s[:start] + body + s[end:]
 p.write_text(s)
 
-replace("src/RarControl.h", '#include "rar.hpp"', '#include "rar.hpp"\n#include "VolumeCollector.h"\n#include "KodiVolumeBackend.h"\n#include <kodi/AddonBase.h>\n\n// Fixed for this addon process: restart Kodi after changing the setting.\ninline bool TurboEnabled()\n{\n  static const bool enabled = kodi::addon::GetSettingBoolean("rarturbo_enabled", false);\n  return enabled;\n}')
+replace("src/RarControl.h", '#include "rar.hpp"', '#include "rar.hpp"\n#include "VolumeCollector.h"\n#include "KodiVolumeBackend.h"\n#include "RemoteValidation.h"\n#include <kodi/AddonBase.h>\n\n// Fixed for this addon process: restart Kodi after changing the setting.\ninline bool TurboEnabled()\n{\n  static const bool enabled = kodi::addon::GetSettingBoolean("rarturbo_enabled", false);\n  return enabled;\n}')
 replace("src/RarControl.h", "bool ArchiveList(std::vector<RARHeaderDataEx>& list);", """bool ArchiveList(std::vector<RARHeaderDataEx>& list);
   rarturbo::VolumeCollector m_turboCollector;
   static void InvalidateTurboIndex(const std::string& archive);""")
@@ -115,7 +118,16 @@ replace("src/RarManager.cpp", "void CRarManager::ClearCache(bool force)", """std
   if (!index)
     return nullptr;
   rarturbo::KodiVolumeBackend backend;
-  if (!backend.Validate(*index))
+  const auto mode=rarturbo::ConfiguredRemoteMode();
+  const auto remote=rarturbo::RemoteValidate(archive,member,*index);
+  const bool valid=rarturbo::ValidateWithRemote(mode,remote,[&]{return backend.Validate(*index);});
+  if (mode==rarturbo::RemoteMode::Shadow && remote!=rarturbo::RemoteResult::Unavailable)
+  {
+    const bool agrees=(remote==rarturbo::RemoteResult::Match)==valid;
+    kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: server shadow agrees=%d",agrees?1:0);
+    if (!agrees) rarturbo::DisableRemoteAfterDisagreement();
+  }
+  if (!valid)
   {
     // Drop stale metadata as well as the persistent record. Do not retain
     // a fabricated header list for the original fallback on later opens.
@@ -184,6 +196,9 @@ replace("src/RarManager.cpp", "void CRarManager::ClearCache(bool force)", """boo
   auto index = it->second.Finish(true, member, size);
   if (!index)
     return false;
+  if (rarturbo::ConfiguredRemoteMode()==rarturbo::RemoteMode::Fast &&
+      rarturbo::RemoteValidate(archive,member,*index)==rarturbo::RemoteResult::Match)
+    return true;
   return rarturbo::KodiVolumeBackend::Matches(index->Extents().front()) &&
          rarturbo::KodiVolumeBackend::Matches(index->Extents().back());
 }
@@ -290,6 +305,8 @@ bool RestoreListing(const std::string& archive, const std::string& data,
     return false;
   rarturbo::VolumeCollector candidate;
   const auto& extents=record->index.Extents();
+  const bool remoteMatch=rarturbo::ConfiguredRemoteMode()==rarturbo::RemoteMode::Fast &&
+      rarturbo::RemoteValidateRecord(archive,data)==rarturbo::RemoteResult::Match;
   for(size_t i=0;i<extents.size();++i)
   {
     const auto& e=extents[i];
@@ -297,7 +314,7 @@ bool RestoreListing(const std::string& archive, const std::string& data,
     auto full=e;
     full.volume=parent+e.volume;
     // Listing needs only endpoint metadata; OpenTurbo checks every extent.
-    if ((i==0 || i+1==extents.size()) && !rarturbo::KodiVolumeBackend::Matches(full))
+    if (!remoteMatch && (i==0 || i+1==extents.size()) && !rarturbo::KodiVolumeBackend::Matches(full))
     {
       if(shared) kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared endpoint metadata mismatch");
       return false;
@@ -509,6 +526,24 @@ replace("vfs.rar/resources/settings.xml", '    <category id="passwords"', '''   
         </setting>
       </group>
     </category>
+    <category id="server" label="30043">
+      <group id="1">
+        <setting id="rarturbo_server_enabled" type="boolean" label="30044" help="30045">
+          <default>false</default><control type="toggle"/>
+        </setting>
+        <setting id="rarturbo_server_shadow" type="boolean" label="30046" help="30047">
+          <default>true</default><control type="toggle"/>
+        </setting>
+        <setting id="rarturbo_server_ip" type="string" label="30048" help="30049">
+          <default></default><constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"><heading>30048</heading></control>
+        </setting>
+        <setting id="rarturbo_server_token" type="string" label="30050" help="30051">
+          <default></default><constraints><allowempty>true</allowempty></constraints>
+          <control type="edit" format="string"><heading>30050</heading><hidden>true</hidden></control>
+        </setting>
+      </group>
+    </category>
     <category id="passwords"''')
 with (root/"vfs.rar/resources/language/resource.language.en_gb/strings.po").open("a") as f:
     for label, message in enumerate((
@@ -530,3 +565,4 @@ with (root/"vfs.rar/resources/language/resource.language.en_gb/strings.po").open
 # Release help text: preserve all existing setting IDs and defaults.
 import runpy
 runpy.run_path(str(Path(__file__).with_name("turbo-help.py")))["update"](root/"vfs.rar/resources")
+

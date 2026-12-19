@@ -76,3 +76,7 @@ ChiefBlade / RAR Turbo-projektets bidragsgivare.
 [Originalprojekt](https://github.com/xbmc/vfs.rar) ·
 [RAR Turbo](https://github.com/ChiefBlade/rar-turbo).
 Originalets licenser och copyright gäller fortsatt; projektet är fristående.
+
+## Frivillig servervalidering (test 22.0.5.10)
+
+Fungerar via vanligt privat IPv4-nätverk eller VPN, utan Tailscale-krav. Kräver att servern kan kontrollera samtliga volymer lokalt och att RTS-index har publicerats. Inställningen är av som standard. Använd **Jämför med vanlig validering** först; full validering körs då även vid serverträff. Efter verifierad mappning kan testläget stängas av för snabbare mappöppning, Stat och uppspelningsstart. Om tjänsten inte svarar eller saknar rätt index används vanlig validering och lokal indexcache. Per-volymkontroller vid läsning är kvar. Endast hela SMB-värdens medierot stöds initialt. Se [serverkonfiguration](../prototypes/server-validation/LAN-VALIDATION.md). Ingen portvidarebefordran mot internet. Separat slumpmässig nyckel, inte SMB-lösenord.

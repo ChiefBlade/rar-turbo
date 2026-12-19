@@ -68,3 +68,7 @@ small test by reading the rest of the library.
 Original add-on: spiff and Kodi contributors. Turbo development: ChiefBlade /
 RAR Turbo contributors. Independent project, not affiliated with Team Kodi
 or RARLAB. Original licenses and notices remain applicable.
+
+## Optional server validation (22.0.5.10 test)
+
+Works on private IPv4 LAN or VPN without a Tailscale requirement. Requires a local media host and published RTS records. Disabled by default. Keep **Compare with normal validation** on until mappings and metadata are verified; then optionally test the faster path. Missing or unreachable server, invalid response or unpublished record use ordinary validation and local index cache. Per-volume read-open guards remain. Initially whole SMB host media root only. See [server setup](../prototypes/server-validation/LAN-VALIDATION.md). No internet port forwarding; use a separate random token, not SMB credentials.

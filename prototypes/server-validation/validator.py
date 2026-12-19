@@ -116,46 +116,67 @@ class Validator:
         if len({k.lower() for k in self.shares}) != len(self.shares):
             raise ValueError('ambiguous share roots')
 
-    def validate(self, key, digest):
-        """Return match, mismatch or unavailable. Never return local paths.
+    def _read(self, name):
+        checked(self.folder, True)
+        target = self.folder / name
+        checked(target, False)
+        with target.open('rb') as f:
+            data = f.read(MAX_BYTES + MAX_KEY + 7)
+        if not data.startswith(b'RTS1\n'):
+            raise ValueError('bad header')
+        end = data.find(b'\n', 5, MAX_KEY+6)
+        if end < 0:
+            raise ValueError('bad key')
+        key = data[5:end]
+        if filename(key) != name:
+            raise ValueError('wrong filename')
+        payload = data[end+1:]
+        if len(payload) > MAX_BYTES:
+            raise ValueError('oversize payload')
+        return key, payload
 
-        Digest is SHA256 of the exact RTI1 payload already held by the client.
-        No client path is accepted beyond the checked relative RTS identity.
-        Requires trusted immutable directories during the check (not a secure
-        boundary against users with local filesystem write access).
-        """
+    def _check(self, key, payload):
+        parts = key_parts(key)
+        root = self.shares.get(parts[0])
+        if root is None:
+            return 'unavailable'
+        volumes = parse(payload, parts[-1])
+        parent = root_path(root)
+        for name in parts[1:-1]:
+            parent = parent / name
+            checked(parent, True)
+        for volume, size, modified in volumes:
+            try:
+                info = checked(parent / volume, False)
+            except FileNotFoundError:
+                return 'mismatch'
+            if (info.st_size, info.st_mtime_ns // 1_000_000_000) != (size, modified):
+                return 'mismatch'
+        return 'match'
+
+    def validate(self, key, digest):
+        """Check exact published payload, then local metadata."""
         try:
-            parts = key_parts(key)
             if not isinstance(digest, bytes) or len(digest) != 32:
                 return 'unavailable'
-            root = self.shares.get(parts[0])
-            if root is None:
+            actual_key, payload = self._read(filename(key))
+            if actual_key != key or not hmac.compare_digest(hashlib.sha256(payload).digest(), digest):
                 return 'unavailable'
-            checked(self.folder, True)
-            target = self.folder / filename(key)
-            checked(target, False)
-            prefix = b'RTS1\n' + key + b'\n'
-            with target.open('rb') as f:
-                data = f.read(MAX_BYTES + len(prefix) + 1)
-            if not data.startswith(prefix):
+            return self._check(key, payload)
+        except (OSError, ValueError, UnicodeError, struct.error, TypeError):
+            return 'unavailable'
+
+    def validate_tags(self, number, identity, record, secret, media_root):
+        """Validate one read of the publisher record using keyed wire tags."""
+        try:
+            if not 0 <= number < 2**64:
                 return 'unavailable'
-            payload = data[len(prefix):]
-            if not hmac.compare_digest(hashlib.sha256(payload).digest(), digest):
+            key, payload = self._read(f'rts1-{number}.rts')
+            mac = lambda data: hmac.digest(secret, data, 'sha256')
+            if not hmac.compare_digest(mac(b'K'+media_root+b'\n'+key), identity):
                 return 'unavailable'
-            volumes = parse(payload, parts[-1])
-            parent = root_path(root)
-            for name in parts[1:-1]:
-                parent = parent / name
-                checked(parent, True)
-            for volume, size, modified in volumes:
-                try:
-                    info = checked(parent / volume, False)
-                except FileNotFoundError:
-                    return 'mismatch'
-                # Kodi's current RTI format stores whole seconds. Shadow
-                # comparison on Windows/SMB is required before trusting this.
-                if (info.st_size, info.st_mtime_ns // 1_000_000_000) != (size, modified):
-                    return 'mismatch'
-            return 'match'
+            if not hmac.compare_digest(mac(b'I'+payload), record):
+                return 'unavailable'
+            return self._check(key, payload)
         except (OSError, ValueError, UnicodeError, struct.error, TypeError):
             return 'unavailable'

@@ -6,6 +6,9 @@ Experimental performance improvements for Kodi's RAR virtual filesystem, especia
 
 [Svenska](docs/user-guide.md) · [English](docs/user-guide-en.md)
 
+## Optional LAN validation (22.0.5.10 candidate)
+A private IPv4 LAN or VPN can use the optional authenticated server validator to replace repeated source-volume stat calls with one fresh all-volume check. Disabled by default, comparison mode on by default. Local/shared index and per-volume read guards remain. See [server setup and limitations](prototypes/server-validation/LAN-VALIDATION.md). Awaiting actual Kodi device verification.
+
 ## Status
 Version 22.0.5.8 has been verified on iOS with local and shared persistent indexes, including over a remote connection. 22.0.5.9 is the next test build with clearer settings, whitespace handling and shared phase timings. Batch validation remains an isolated prototype; full validation remains active. Linux integration run 49351122174 passed real RAR4/RAR5 fixtures, small-stack VFS lifecycle, byte comparisons, fallback checks and sanitizer unit tests. Device tests confirmed indexed seeking; startup latency remains a target. Persistent indexes are now available; existing size/mtime checks are not cryptographic identity guarantees.
 

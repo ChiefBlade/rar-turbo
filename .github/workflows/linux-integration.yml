@@ -86,7 +86,7 @@ jobs:
           first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'multi.part*.rar' | sort | head -1)
           test -n "$first"
           /tmp/rar-fixture-test "$first" /tmp/rar-fixtures/movie.bin reject
-          g++ -std=c++17 -DRARDLL -DSILENT -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -DBUILD_KODI_ADDON -Ixbmc/xbmc/addons/kodi-dev-kit/include -Ivfs.rar/lib/UnrarXLib -Ivfs.rar/src tests/vfs_lifecycle.cpp vfs.rar/src/RarControl.cpp vfs.rar/src/RarFile.cpp vfs.rar/src/RarExtractThread.cpp vfs.rar/src/RarManager.cpp vfs.rar/src/RarPassword.cpp "$lib" -ltinyxml -pthread -o /tmp/vfs-lifecycle
+          g++ -std=c++17 -DRARDLL -DSILENT -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -DBUILD_KODI_ADDON -Ixbmc/xbmc/addons/kodi-dev-kit/include -Ivfs.rar/lib/UnrarXLib -Ivfs.rar/src tests/vfs_lifecycle.cpp vfs.rar/src/RarControl.cpp vfs.rar/src/RarFile.cpp vfs.rar/src/RarExtractThread.cpp vfs.rar/src/RarManager.cpp vfs.rar/src/RarPassword.cpp vfs.rar/src/RemoteValidation.cpp "$lib" -ltinyxml -pthread -o /tmp/vfs-lifecycle
           first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'stored.part*.rar' | sort | head -1)
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin accept
           RAR_TURBO_DISABLED=1 /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback
@@ -107,12 +107,17 @@ jobs:
           /tmp/indexed-reader
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/read_ahead.cpp -o /tmp/read-ahead
           /tmp/read-ahead
+      - name: Test authenticated LAN transport with production UnRAR SHA256
+        run: |
+          lib=$(find vfs.rar/build -name libunrarxlib.a -print -quit)
+          g++ -std=c++17 -DRARTURBO_REAL_SHA -DRARDLL -DSILENT -DBUILD_KODI_ADDON -Ixbmc/xbmc/addons/kodi-dev-kit/include -Ivfs.rar/lib/UnrarXLib tests/remote_validation.cpp "$lib" -pthread -o /tmp/remote-validation
+          RARTURBO_WIRE_TEST=/tmp/remote-validation python3 -m unittest discover -s prototypes/server-validation -v
       - name: Compare unmodified upstream fallback
         if: always()
         run: |
           test -f /tmp/rar-fixtures/movie.bin
           git -C vfs.rar diff -- lib/UnrarXLib/dll.cpp src
-          git -C vfs.rar restore -- lib/UnrarXLib/dll.cpp src
+          git -C vfs.rar restore -- lib/UnrarXLib/dll.cpp src CMakeLists.txt
           cmake --build vfs.rar/build -j2
           lib=$(find vfs.rar/build -name libunrarxlib.a -print -quit)
           g++ -std=c++17 -DRARDLL -DSILENT -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -DBUILD_KODI_ADDON -Ixbmc/xbmc/addons/kodi-dev-kit/include -Ivfs.rar/lib/UnrarXLib -Ivfs.rar/src tests/vfs_lifecycle.cpp vfs.rar/src/RarControl.cpp vfs.rar/src/RarFile.cpp vfs.rar/src/RarExtractThread.cpp vfs.rar/src/RarManager.cpp vfs.rar/src/RarPassword.cpp "$lib" -ltinyxml -pthread -o /tmp/vfs-upstream

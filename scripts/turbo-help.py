@@ -31,6 +31,16 @@ STRINGS = {
     30040: ("Index SMB username (optional)", "Indexmappens SMB-användare (valfritt)"),
     30041: ("Index SMB password (optional)", "Indexmappens SMB-lösenord (valfritt)"),
     30042: ("Leave both fields blank for normal Kodi authentication and optional same-server retry. Fill in a separate login only if needed. Overrides automatic retry. Hidden does not mean encrypted.", "Lämna båda fälten tomma för Kodis inloggning och valfri återanvändning. Ange separat inloggning bara vid behov; den överstyr återanvändning. Dolt betyder inte krypterat."),
+    30043: ("Server validation (optional)", "Servervalidering (valfritt)"),
+    30044: ("Use validation server", "Använd valideringsserver"),
+    30045: ("Optional LAN or VPN service. Checks all parts with one authenticated request. On failure normal Kodi validation and local index remain available.", "Valfri tjänst på LAN eller VPN. Kontrollerar alla delar med ett autentiserat anrop. Vid fel används vanlig Kodi-validering och lokalt index."),
+    30046: ("Compare with normal validation (test mode)", "Jämför med vanlig validering (testläge)"),
+    30047: ("Keep on until the server mapping and timestamps have been verified. Off allows a fresh authenticated match to replace the full metadata checks. Read-open checks always remain.", "Låt vara på tills serverns mappning och tidsstämplar verifierats. Av tillåter en färsk autentiserad träff att ersätta metadatakontrollerna. Kontroller vid läsöppning kvarstår."),
+    30048: ("Validation server IPv4 address", "Valideringsserverns IPv4-adress"),
+    30049: ("Private network address only, UDP port 8769. Media root under Shared index must match the server exactly. Tailscale is not required.", "Privat nätverksadress, UDP-port 8769. Medieroten under Delat index måste stämma exakt med servern. Tailscale krävs inte."),
+    30050: ("Validation token", "Valideringsnyckel"),
+    30051: ("Separate random 64-character hexadecimal key configured on the server. Never enter an SMB password here. Hidden does not mean encrypted.", "Separat slumpmässig 64-teckens hexnyckel som ställts in på servern. Ange aldrig SMB-lösenord här. Dolt betyder inte krypterat."),
+
 }
 
 def update(resources):
