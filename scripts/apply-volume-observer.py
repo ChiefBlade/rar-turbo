@@ -206,7 +206,7 @@ replace("src/RarFile.cpp", """  kodiLog(ADDON_LOG_DEBUG, "RAR Turbo: Stat begin"
   RARContext* ctx = static_cast<RARContext*>(Open(url));""")
 # Persist only simple single-member stored archives. Keep credentials out of
 # the record: all volume names are relative to the currently requested parent.
-replace("src/RarControl.cpp", '#include "Helpers.h"', '#include "Helpers.h"\n#include "IndexCodec.h"\n#include "SharedIndex.h"\n#include <set>\n#include <mutex>')
+replace("src/RarControl.cpp", '#include "Helpers.h"', '#include "Helpers.h"\n#include "IndexCodec.h"\n#include "SharedIndex.h"\n#include <set>\n#include <mutex>\n#include <chrono>')
 replace("src/RarControl.cpp", "bool CRARControl::ArchiveList(std::vector<RARHeaderDataEx>& list)\n{", """namespace
 {
 std::string TurboCachePath(const std::string& archive)
@@ -357,18 +357,24 @@ bool LoadTurboListing(const std::string& archive, std::vector<RARHeaderDataEx>& 
     }
   };
   const auto reader=[](const std::string& path,size_t limit){return ReadIndexBytes(path,limit,true);};
+  const auto sharedStart=std::chrono::steady_clock::now();
   const auto data=rarturbo::SharedIndex::Fetch(true,archive,
       kodi::addon::GetSettingString("rarturbo_media"),
       kodi::addon::GetSettingString("rarturbo_folder"),reader,diagnostic,
       kodi::addon::GetSettingBoolean("rarturbo_reuse_login",true),
       kodi::addon::GetSettingString("rarturbo_share_user"),
       kodi::addon::GetSettingString("rarturbo_share_password"));
+  const auto fetched=std::chrono::steady_clock::now();
   if (data.empty() || !RestoreListing(archive,data,list,collector,true))
   {
     kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared index unavailable or invalid");
     return false;
   }
+  const auto restored=std::chrono::steady_clock::now();
   WriteLocalIndex(path,data);
+  const auto saved=std::chrono::steady_clock::now();
+  const auto us=[](auto a,auto b){return static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(b-a).count());};
+  kodiLog(ADDON_LOG_DEBUG,"RAR Turbo: shared timings fetch_us=%lld restore_us=%lld local_save_us=%lld",us(sharedStart,fetched),us(fetched,restored),us(restored,saved));
   kodiLog(ADDON_LOG_INFO,"RAR Turbo: shared index restored");
   return true;
 }
@@ -520,3 +526,7 @@ with (root/"vfs.rar/resources/language/resource.language.en_gb/strings.po").open
         "Leave blank for Kodi authentication. Separate login overrides the automatic retry. Kodi stores add-on settings locally; a hidden field is not encryption.",
     ), 30031):
         f.write(f'\nmsgctxt "#{label}"\nmsgid "{message}"\nmsgstr ""\n')
+
+# Release help text: preserve all existing setting IDs and defaults.
+import runpy
+runpy.run_path(str(Path(__file__).with_name("turbo-help.py")))["update"](root/"vfs.rar/resources")

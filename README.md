@@ -2,8 +2,12 @@
 
 Experimental performance improvements for Kodi's RAR virtual filesystem, especially stored multi-volume archives on high-latency network connections.
 
+## User guide
+
+[Configuration, local/shared indexes, Preindex and troubleshooting (Swedish)](docs/user-guide.md).
+
 ## Status
-Version 22.0.5.2 is working in an isolated iOS device installation. Linux integration run 49351122174 passed real RAR4/RAR5 fixtures, small-stack VFS lifecycle, byte comparisons, fallback checks and sanitizer unit tests. Device tests confirmed indexed seeking; startup latency remains a target. The index is currently in memory only. Existing size/mtime checks are not cryptographic identity guarantees.
+Version 22.0.5.8 has been verified on iOS with local and shared persistent indexes, including over a remote connection. 22.0.5.9 is the next test build with clearer settings, whitespace handling and shared phase timings. Batch validation remains an isolated prototype; full validation remains active. Linux integration run 49351122174 passed real RAR4/RAR5 fixtures, small-stack VFS lifecycle, byte comparisons, fallback checks and sanitizer unit tests. Device tests confirmed indexed seeking; startup latency remains a target. The index is currently in memory only. Existing size/mtime checks are not cryptographic identity guarantees.
 
 ### 22.0.5.3 development
 - Measure full validation duration and number of checked extents without logging paths.
