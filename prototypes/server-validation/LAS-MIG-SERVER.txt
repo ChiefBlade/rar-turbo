@@ -1,0 +1,36 @@
+RAR TURBO 22.0.5.10 – FRIVILLIG VALIDERINGSSERVER (TEST)
+========================================================
+
+Vanligt LAN eller VPN. Tailscale krävs inte. Ingen portöppning på routern.
+Serverprogrammet används bara för att kontrollera filer, aldrig för uppspelning,
+ändring av filmer eller skapande av index.
+
+1. Packa upp i en PRIVAT lokal mapp på medieservern, inte i en SMB-delning
+   som andra användare kommer åt. Python 3.10+ behövs.
+2. Kör Starta-Validering.cmd. Första gången får du ange:
+   - Privat IPv4-adress som iPad/andra klienter kan nå.
+   - Medierot exakt som i Kodi (smb://server/ utan inloggning).
+   - Lokal mapp där Preindex publicerar RTS-filer.
+   - SMB-delningens namn och dess FAKTISKA lokala mapp, en delning i taget.
+     Lämna namnet tomt när du är klar. Programmet skapar ingen ny delning.
+3. Svara j för att spara. Token.txt innehåller en separat slumpmässig nyckel.
+   Dela den inte med andra och använd aldrig ditt SMB-lösenord som token.
+   Programmet startar sedan servern i samma CMD-fönster. Ctrl+C stoppar den.
+   Nästa gång används sparad konfigurering; dubbla instanser behövs inte.
+4. Tillåt vid behov endast inkommande UDP 8769 från betrodda klienter på
+   privat nätverk i Windows-brandväggen. Öppna inte porten mot internet.
+5. Kodi: RAR Turbo -> Delat index: medieroten ska vara exakt samma.
+   RAR Turbo -> Servervalidering: slå på användning, fyll i IP-adressen
+   och innehållet från token.txt. Behåll jämförelseläget PÅ första gången.
+   Starta om Kodi. Testa och skicka debuglogg (maskera lösenord/key).
+   Vänta med att stänga jämförelseläget tills mappningen och metadata
+   har jämförts. Vid problem: stäng av serverfunktionen.
+
+Serverfunktionen är inte obligatorisk. Utan den fungerar lokala och delade
+index precis som tidigare. Vid uteblivet svar används vanlig kontroll.
+Valideraren stöder initialt hela SMB-värdens medierot och uttryckliga lokala
+mappmappningar; länkar/reparse points och andra osäkra fall avvisas.
+Använd endast samma faktiska mediamappning som Kodi läser. T.ex. om olika
+användare ser olika filer under samma SMB-sökväg är snabbspåret olämpligt.
+
+Mer teknisk information finns i LAN-VALIDATION.md.
