@@ -37,7 +37,13 @@ struct SharedIndex
 
   static std::string Root(std::string path)
   {
-    if(path.empty()) return {};
+    // Only trim user-entered roots, never archive names or credentials.
+    // Reject embedded control characters and all other invalid path syntax.
+    constexpr const char* whitespace=" \t\r\n";
+    const auto first=path.find_first_not_of(whitespace);
+    if(first==path.npos) return {};
+    const auto last=path.find_last_not_of(whitespace);
+    path=path.substr(first,last-first+1);
     if(path.back()!='/' && path.back()!='\\') path+='/';
     return Clean(path,false);
   }

@@ -10,6 +10,14 @@ int main()
   const std::string root="smb://nas/Video", folder="smb://nas/cache/";
   std::string id=S::Identity(source,root);
   assert(id=="A/film.rar");
+  assert(S::Root("    smb://nas/cache/ \t\r\n")==folder);
+  assert(S::Root(" \t\r\n").empty());
+  assert(S::Root(" smb://user@nas/cache/ ").empty());
+  assert(S::Root(" smb://nas/ca\tche/ ").empty());
+  assert(S::Root(" smb://nas/../cache/ ").empty());
+  assert(S::Root(" smb://nas/my cache/ ")=="smb://nas/my cache/");
+  assert(id==S::Identity(source," \t smb://nas/Video  "));
+  assert(S::Identity(" "+source,root).empty());
   assert(id==S::Identity("D:\\Films\\A\\film.rar","D:/Films"));
   assert(id==S::Identity("smb://other@box/F/A/film.rar","smb://box/F/"));
   assert(S::Identity(source,"smb://nas/Vid").empty());
@@ -29,7 +37,7 @@ int main()
   assert(S::Fetch(true,source,root,"smb://user@nas/cache/",read).empty());
   assert(S::Fetch(true,source,"",folder,read).empty());
   assert(calls==0);
-  assert(S::Fetch(true,source,root,folder,read)=="RTI1");
+  assert(S::Fetch(true,source,"  "+root,"    "+folder+" ",read)=="RTI1");
   bytes="RTS1\nB/film.rar\nRTI1";
   assert(S::Fetch(true,source,root,folder,read).empty());
   bytes.clear();
