@@ -162,7 +162,7 @@ def run(config, report):
             install(STOCK, config["stock_version"])
         elif not enabled(STOCK):
             set_enabled(STOCK, True)
-    elif phase == "stock-baseline":
+    elif phase in ("stock-baseline-a", "stock-baseline-b"):
         require(details(TURBO) is None and details(LEGACY) is None and enabled(STOCK),
                 "not a clean stock baseline")
         report.update(archive_read(False))

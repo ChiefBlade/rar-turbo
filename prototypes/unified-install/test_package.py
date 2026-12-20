@@ -7,7 +7,7 @@ import unittest
 import xml.etree.ElementTree as ET
 import zipfile
 
-from run import package, publish, verify_install, VERSIONS, TURBO
+from run import package, publish, verify_install, compare_stock, VERSIONS, TURBO
 
 
 class PackageTests(unittest.TestCase):
@@ -41,6 +41,23 @@ class PackageTests(unittest.TestCase):
             (base / "portable_data/addons" / TURBO / "test.dll").write_bytes(b"bad")
             with self.assertRaises(RuntimeError):
                 verify_install(base, archive)
+
+    def test_stock_baseline_comparison(self):
+        def read(digest, exact=False, size=61):
+            return {"read_bytes": 180000,
+                    "seek_after_eof": {"position": 100123, "read_bytes": 1234,
+                                       "exact": True, "sha256": "correct"},
+                    "seek_fresh": {"position": 100123, "read_bytes": size,
+                                   "exact": exact, "sha256": digest}}
+        result = compare_stock([read("bad-a"), read("bad-b")], read("bad-c"))
+        self.assertFalse(result["seek_fresh"]["exact"])
+        self.assertTrue(result["seek_fresh"]["nonrepeatable_wrong_payload_in_clean_stock"])
+        with self.assertRaises(RuntimeError):
+            compare_stock([read("bad-a"), read("bad-a")], read("bad-c"))
+        with self.assertRaises(RuntimeError):
+            compare_stock([read("bad-a"), read("bad-b")], read("bad-c", size=60))
+        with self.assertRaises(RuntimeError):
+            compare_stock([read("a", exact=True), read("a", exact=True)], read("b", exact=True))
 
 
 if __name__ == "__main__":
