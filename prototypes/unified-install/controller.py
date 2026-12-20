@@ -164,11 +164,11 @@ def run(config, report):
             require((details(TURBO) or {}).get("version") == first, "first version not installed")
             # Only the loopback repository is enabled. Normal Kodi updater,
             # not a copy/rename into the addons directory.
-            result("Settings.SetSettingValue", setting="addons.autoupdates", value=0)
+            require(result("Settings.SetSettingValue", setting="general.addonupdates", value=0), "enable test repo updates")
             xbmc.executebuiltin("UpdateAddonRepos")
             wait_for(lambda: (details(TURBO) or {}).get("version") == second,
                      "repository automatic upgrade failed", 90)
-            result("Settings.SetSettingValue", setting="addons.autoupdates", value=2)
+            require(result("Settings.SetSettingValue", setting="general.addonupdates", value=2), "disable test repo updates")
         require((details(TURBO) or {}).get("version") == (second if phase == "upgrade" else first),
                 "unexpected installed version")
         require(enabled(TURBO) and not enabled(STOCK) and not enabled(LEGACY), "provider conflict")

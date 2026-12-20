@@ -148,7 +148,8 @@ def official_stock(web):
             except Exception:
                 expected = digest_text(url + "?sha256")
         digest = hashlib.sha256(data).hexdigest()
-        require(digest == expected, "official stock ZIP digest mismatch")
+        require(digest == expected == "0f8931674a13307de9fc282132b05ade07157434f64bd8ca074c6d5deac0a4a9",
+                "official stock ZIP digest mismatch")
         target = web / "vfs.rar/vfs.rar-22.0.5.zip"
         target.parent.mkdir()
         target.write_bytes(data)
@@ -234,7 +235,7 @@ def setup_fixture(root, installer, native_zip, preindex, web, endpoint):
     fixture = profile / "rarturbo-integration-probe"
     fixture.mkdir(parents=True)
     settings = ET.Element("settings", version="2")
-    ET.SubElement(settings, "setting", id="addons.autoupdates").text = "2"
+    ET.SubElement(settings, "setting", id="general.addonupdates").text = "2"
     ET.SubElement(settings, "setting", id="debug.showloginfo").text = "true"
     xml(profile / "guisettings.xml", settings)
     (fixture / "movie.bin").write_bytes(random.Random(22).randbytes(180000))
