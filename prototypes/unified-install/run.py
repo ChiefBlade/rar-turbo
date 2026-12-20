@@ -123,33 +123,49 @@ def official_stock(web):
         require(bool(re.fullmatch(r"[a-f0-9]{64}", digest)), "invalid official checksum")
         return digest
 
+    pinned = "0f8931674a13307de9fc282132b05ade07157434f64bd8ca074c6d5deac0a4a9"
     try:
-        index, _ = fetch(base + "addons.xml.gz", 20 * 1024**2)
-        require(hashlib.sha256(index).hexdigest() == digest_text(base + "addons.xml.gz?sha256"),
-                "official index checksum mismatch")
-        items = ET.fromstring(gzip.decompress(index))
-        candidates = []
-        for item in items.findall("addon"):
-            if item.get("id") != "vfs.rar" or item.get("version") != "22.0.5":
-                continue
-            path = item.findtext("extension[@point='xbmc.addon.metadata']/path") or ""
-            if ("windows" in path.lower() or "win64" in path.lower()) and (
-                    "x86_64" in path.lower() or "x64" in path.lower() or "amd64" in path.lower() or "win64" in path.lower()):
-                candidates.append(path)
-        require(len(candidates) == 1, "no unique official stock 22.0.5 Windows x64 package")
-        official_path = candidates[0]
-        require(not official_path.startswith("/") and ".." not in official_path.split("/") and
-                official_path.endswith(".zip"), "unexpected official archive path")
-        url = base + quote(official_path, safe="/+._-")
-        data, expected = fetch(url, 20 * 1024**2)
-        if expected is None:
+        # The first checksum-verified run established the exact stock digest.
+        # Try the usual binary repository path first, but accept ONLY those
+        # exact bytes. A different layout falls back to the official index.
+        data = None
+        candidate = "vfs.rar+windows-x86_64/vfs.rar-22.0.5.zip"
+        for attempt in range(2):
             try:
-                expected = digest_text(url + ".sha256")
+                raw, _ = fetch(base + quote(candidate, safe="/+._-"), 20 * 1024**2)
+                if hashlib.sha256(raw).hexdigest() == pinned:
+                    data = raw
+                    print("Stock fixture retrieved from " + candidate, flush=True)
+                    break
             except Exception:
-                expected = digest_text(url + "?sha256")
+                pass
+        if data is None:
+            index, _ = fetch(base + "addons.xml.gz", 20 * 1024**2)
+            require(hashlib.sha256(index).hexdigest() == digest_text(base + "addons.xml.gz?sha256"),
+                    "official index checksum mismatch")
+            items = ET.fromstring(gzip.decompress(index))
+            candidates = []
+            for item in items.findall("addon"):
+                if item.get("id") != "vfs.rar" or item.get("version") != "22.0.5":
+                    continue
+                path = item.findtext("extension[@point='xbmc.addon.metadata']/path") or ""
+                if ("windows" in path.lower() or "win64" in path.lower()) and (
+                        "x86_64" in path.lower() or "x64" in path.lower() or "amd64" in path.lower() or "win64" in path.lower()):
+                    candidates.append(path)
+            require(len(candidates) == 1, "no unique official stock 22.0.5 Windows x64 package")
+            official_path = candidates[0]
+            require(not official_path.startswith("/") and ".." not in official_path.split("/") and
+                    official_path.endswith(".zip"), "unexpected official archive path")
+            url = base + quote(official_path, safe="/+._-")
+            data, expected = fetch(url, 20 * 1024**2)
+            if expected is None:
+                try:
+                    expected = digest_text(url + ".sha256")
+                except Exception:
+                    expected = digest_text(url + "?sha256")
+            require(expected == pinned, "official stock checksum changed")
         digest = hashlib.sha256(data).hexdigest()
-        require(digest == expected == "0f8931674a13307de9fc282132b05ade07157434f64bd8ca074c6d5deac0a4a9",
-                "official stock ZIP digest mismatch")
+        require(digest == pinned, "official stock ZIP digest mismatch")
         target = web / "vfs.rar/vfs.rar-22.0.5.zip"
         target.parent.mkdir()
         target.write_bytes(data)
@@ -174,7 +190,7 @@ def official_stock(web):
         return None, None
 
 
-def setup_fixture(root, installer, native_zip, preindex, web, endpoint):
+def setup_fixture(root, installer, native_zip, preindex, web, endpoint, with_stock):
     require(not root.exists(), "refusing to reuse a Kodi directory")
     root.mkdir(parents=True)
     sevenzip = shutil.which("7z") or str(Path(os.environ["ProgramFiles"]) / "7-Zip/7z.exe")
@@ -194,8 +210,9 @@ def setup_fixture(root, installer, native_zip, preindex, web, endpoint):
     second, second_zip = package(hybrid, web, VERSIONS[1])
     legacy, legacy_zip = package(preindex, web)
     stock, stock_zip = (None, None)
-    if not (root / "addons/vfs.rar/addon.xml").is_file():
+    if with_stock and not (root / "addons/vfs.rar/addon.xml").is_file():
         stock, stock_zip = official_stock(web)
+        require(stock is not None, "pinned stock fixture unavailable; no stock runtime result")
     publish(web, [first, legacy] + ([stock] if stock is not None else []))
 
     # The controller and local repo are the only added system fixtures.
@@ -276,7 +293,7 @@ def phase(root, fixture, name, report, stock_version=None):
             shutil.copyfile(log, report / (name + ".log"))
 
 
-def run(root, installer, native_zip, preindex, report):
+def run(root, installer, native_zip, preindex, report, gate):
     require(not root.exists() and not report.exists(), "test paths must be fresh")
     report.mkdir(parents=True)
     web = root.parent / (root.name + "-repo")
@@ -296,35 +313,39 @@ def run(root, installer, native_zip, preindex, report):
         try:
             fixture, first_zip, second, second_zip, legacy, legacy_zip, stock_manifest, stock_zip = setup_fixture(
                 root, installer, native_zip, preindex, web,
-                f"http://127.0.0.1:{server.server_port}")
+                f"http://127.0.0.1:{server.server_port}", gate == "stock")
             stock_version = stock_manifest.get("version") if stock_manifest is not None else None
-            installed = phase(root, fixture, "install", report, stock_version)
+            phase(root, fixture, "install", report, stock_version)
             first_files = verify_install(root, first_zip)
-            before = phase(root, fixture, "restart", report)
-            publish(web, [second, legacy] + ([stock_manifest] if stock_manifest is not None else []))
-            after = phase(root, fixture, "upgrade", report)
-            second_files = verify_install(root, second_zip)
-            legacy_files = verify_install(root, legacy_zip)
-            require(before["rti_sha256"] == after["rti_sha256"], "unchanged RTI differs after upgrade")
-            conflict = phase(root, fixture, "legacy", report, stock_version)
-            stock_available = conflict.get("stock_conflict_staged", False)
-            if stock_available:
+            if gate == "core":
+                before = phase(root, fixture, "restart", report)
+                publish(web, [second, legacy])
+                after = phase(root, fixture, "upgrade", report)
+                second_files = verify_install(root, second_zip)
+                legacy_files = verify_install(root, legacy_zip)
+                require(before["rti_sha256"] == after["rti_sha256"], "unchanged RTI differs after upgrade")
+                conflict = phase(root, fixture, "legacy", report)
+                require(conflict["rti_sha256"] == after["rti_sha256"], "RTI changed after legacy recovery")
+                packages = (first_zip, second_zip, legacy_zip)
+                summary = {"repo_zip_installs_verified": True, "update_verified": True,
+                           "legacy_conflict_verified": True,
+                           "installed_files": [first_files, second_files, legacy_files]}
+            else:
+                before = phase(root, fixture, "stock-stage", report, stock_version)
+                require(before.get("stock_conflict_staged"), "stock not enabled for conflict test")
                 phase(root, fixture, "stock-conflict", report)
                 stock = phase(root, fixture, "stock-only", report)
-                require(stock["rti_sha256"] == after["rti_sha256"], "stock rollback modified Turbo cache")
-            if stock_zip is not None:
-                verify_install(root, stock_zip)
-            for package_path in (first_zip, second_zip, legacy_zip) + ((stock_zip,) if stock_zip else ()):
+                require(stock["rti_sha256"] == before["rti_sha256"], "stock rollback modified Turbo cache")
+                if stock_zip is not None:
+                    verify_install(root, stock_zip)
+                packages = (first_zip,) + ((stock_zip,) if stock_zip else ())
+                summary = {"stock_conflict_verified": True, "stock_rollback_verified": True}
+            for package_path in packages:
                 url = "/" + package_path.relative_to(web).as_posix()
                 require(any(method == "GET" and path == url and code == "200"
                             for method, path, code in requests), "no real repo ZIP transfer: " + url)
-            summary = {"repo_zip_installs_verified": True, "update_verified": True,
-                       "installed_files": [first_files, second_files, legacy_files],
-                       "stock_conflict_verified": stock_available,
-                       "stock_rollback_verified": stock_available}
             (report / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
             print(json.dumps(summary), flush=True)
-            require(stock_available, "Stock RAR was absent; stock conflict matrix remains open")
         finally:
             server.shutdown()
             server_thread.join()
@@ -335,5 +356,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "installer", "addon", "preindex-source", "report"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--gate", choices=("core", "stock"), required=True)
     a = parser.parse_args()
-    run(*(p.resolve() for p in (a.root, a.installer, a.addon, a.preindex_source, a.report)))
+    run(*(p.resolve() for p in (a.root, a.installer, a.addon, a.preindex_source, a.report)), a.gate)

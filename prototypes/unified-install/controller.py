@@ -194,6 +194,10 @@ def run(config, report):
         set_enabled(LEGACY, False)
         wait_for(lambda: PASS in log(), "worker did not resume after legacy disabled")
         report.update(archive_read(True))
+    elif phase == "stock-stage":
+        require(enabled(TURBO) and not enabled(STOCK) and not enabled(LEGACY), "expected single provider")
+        wait_for(lambda: READY in log() and PASS in log(), "worker not active before stock conflict")
+        report.update(archive_read(True))
         if details(STOCK):
             set_enabled(STOCK, True)
             report["stock_conflict_staged"] = True

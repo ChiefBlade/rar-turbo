@@ -12,7 +12,11 @@ permissions:
 jobs:
   kodi-windows:
     runs-on: windows-2022
-    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [core, stock]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,11 +45,11 @@ jobs:
       - name: Install and update hybrid ZIP through Kodi repository
         shell: pwsh
         run: |
-          python prototypes/unified-install/run.py --root "$env:RUNNER_TEMP/rar-kodi-install" --installer kodi-rc2.exe --addon native-artifact/vfs.rar.turbo-windows-x64.zip --preindex-source preindex-source/service.rarturbo.preindex --report install-report
+          python prototypes/unified-install/run.py --root "$env:RUNNER_TEMP/rar-kodi-install" --installer kodi-rc2.exe --addon native-artifact/vfs.rar.turbo-windows-x64.zip --preindex-source preindex-source/service.rarturbo.preindex --report install-report --gate ${{ matrix.gate }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: unified-install-report
+          name: unified-install-report-${{ matrix.gate }}
           path: install-report
           if-no-files-found: warn
           retention-days: 7
