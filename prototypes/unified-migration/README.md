@@ -36,4 +36,4 @@ No database writes or production changes. GUI flow and rollback are
 UNVERIFIED; run the targeted migration CI only on explicit approval.
 Synthetic .6000/.6001/.6003 versions are test-only; .6003 is a forward
 update to native-only, not a proven downgrade. No production release.
-Two CI attempts used in the previous work moment; no CI run for this preparation.
+Two CI attempts used in the previous work moment. A targeted rollback CI run is now approved; review its report separately before any further changes.
