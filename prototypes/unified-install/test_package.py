@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Packaging checks independent of Kodi/Windows."""
+from pathlib import Path
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+import zipfile
+
+from run import package, publish, verify_install, VERSIONS, TURBO
+
+
+class PackageTests(unittest.TestCase):
+    def test_versions_preserve_files_and_source(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            source = base / "source"
+            source.mkdir()
+            addon = source / "addon.xml"
+            addon.write_text(f'<addon id="{TURBO}" version="22.0.5.6"><extension point="kodi.vfs" library_windows="test.dll"/><extension point="xbmc.service" library="entry.py"/></addon>')
+            dll = source / "test.dll"
+            dll.write_bytes(bytes(range(256)))
+            (source / "entry.py").write_text("pass\n")
+            web = base / "repo"
+            for version in VERSIONS:
+                manifest, archive = package(source, web, version)
+                self.assertEqual(manifest.get("version"), version)
+                with zipfile.ZipFile(archive) as z:
+                    self.assertIsNone(z.testzip())
+                    self.assertEqual(z.read(TURBO + "/test.dll"), dll.read_bytes())
+                    self.assertEqual(z.read(TURBO + "/entry.py"), b"pass\n")
+                    self.assertEqual(ET.fromstring(z.read(TURBO + "/addon.xml")).get("version"), version)
+                    self.assertEqual(z.namelist()[0], TURBO + "/")
+                    z.extractall(base / "portable_data/addons")
+                self.assertEqual(verify_install(base, archive), 3)
+                publish(web, [manifest])
+                self.assertEqual(ET.parse(web / "addons.xml").getroot()[0].get("version"), version)
+            self.assertEqual(ET.parse(addon).getroot().get("version"), "22.0.5.6")
+            (base / "portable_data/addons" / TURBO / "test.dll").write_bytes(b"bad")
+            with self.assertRaises(RuntimeError):
+                verify_install(base, archive)
+
+
+if __name__ == "__main__":
+    unittest.main()
