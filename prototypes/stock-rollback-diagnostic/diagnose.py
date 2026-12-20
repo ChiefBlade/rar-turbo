@@ -14,6 +14,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "unified-install"))
 import run as base
 
+STOCK = "vfs.rar"
+
 
 def inventory(fixture, names):
     return {name: hashlib.sha256((fixture / name).read_bytes()).hexdigest()
@@ -94,9 +96,9 @@ def diagnose(root, installer, native_zip, preindex, report):
             fresh = phase("stock-fresh-control")
             base.verify_install(root, stock_zip)
             modules = [x["modules"] for x in (before, rollback, fresh)]
-            digests = {x[base.STOCK].get("sha256") for x in modules}
+            digests = {x[STOCK].get("sha256") for x in modules}
             exact_dll = len(digests) == 1 and None not in digests and all(
-                x[base.STOCK].get("loaded") is True and x[base.STOCK].get("exact_path") is True
+                x[STOCK].get("loaded") is True and x[STOCK].get("exact_path") is True
                 and x[base.TURBO].get("loaded") is False for x in modules)
             summary = summarize(before, rollback, fresh)
             summary["fixture_unchanged"] = True
