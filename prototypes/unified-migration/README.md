@@ -26,10 +26,14 @@ restart remain UNVERIFIED. The repository did fetch the new index; the
 previous upgrade logged Kodi pinning the old version 22.0.5.6000.
 Pinned AddonInstaller.cpp can set PIN_OLD_VERSION and AddonUpdateRules.cpp
 excludes entries with update rules from auto-update. Likely blocker,
-not yet independently proven against the disposable DB. Next: read-only
-verify the rule, exercise explicit supported Kodi version selection or
-unpin through Kodi UI/API (do not write DB), verify native-only restoration
-and legacy reactivation. CI only when that targeted path is ready.
+not yet independently proven against the disposable DB. Prepared, not run: the offline runner reads the disposable Addons DB in
+read-only mode and requires exactly PIN_OLD_VERSION (2). The controller
+then selects the exact installed addon by ID in Kodi's addon browser,
+uses the AddonInfo Auto update toggle (which clears rules via Kodi), and
+requests the native-only repository update. Other rules fail closed.
+The offline runner checks package identity and that rules are cleared.
+No database writes or production changes. GUI flow and rollback are
+UNVERIFIED; run the targeted migration CI only on explicit approval.
 Synthetic .6000/.6001/.6003 versions are test-only; .6003 is a forward
 update to native-only, not a proven downgrade. No production release.
-Two CI attempts used; no third run in this work moment.
+Two CI attempts used in the previous work moment; no CI run for this preparation.

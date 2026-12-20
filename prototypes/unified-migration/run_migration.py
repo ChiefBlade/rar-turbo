@@ -6,6 +6,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 import sys
 import threading
 import time
@@ -24,6 +25,17 @@ ROLLBACK = "22.0.5.6003"
 def native_values(path):
     _, entries = m.parse(m.read(path))
     return {k: v.text or "" for k, v in entries.items() if not k.startswith(m.PREFIX)}
+
+
+
+def update_rules(root):
+    # Kodi is stopped between phases. Read only the disposable Addons DB.
+    b.require((root / ".rarturbo-disposable-ci").is_file(), "not disposable Kodi")
+    dbs = list((root / "portable_data" / "userdata" / "Database").glob("Addons*.db"))
+    b.require(len(dbs) == 1, "expected one disposable Addons DB")
+    with sqlite3.connect(dbs[0].resolve().as_uri() + "?mode=ro", uri=True) as db:
+        return [r[0] for r in db.execute(
+            "SELECT updateRule FROM update_rules WHERE addonID = ? ORDER BY updateRule", (b.TURBO,))]
 
 
 def run(root, installer, native_zip, preindex, report):
@@ -81,12 +93,19 @@ def run(root, installer, native_zip, preindex, report):
                       "migration changed legacy settings or retry journal")
             b.require(not (n / "retry-turbo-v1.json").exists(), "old retry state imported")
             b.require(upgraded["rti_sha256"] == baseline["rti_sha256"], "RTI changed after upgrade")
+            rules = update_rules(root)
+            (report / "rollback-update-rules.json").write_text(json.dumps({"before": rules}))
+            # PIN_OLD_VERSION=2 in pinned Kodi RC2. Never clear user/other rules.
+            b.require(rules == [2], f"expected only Kodi version pin, got {rules}")
             # Offline removal of the migrated keys while hybrid remains disarmed.
             m.rollback(n, backup)
             b.require(native_values(n / "settings.xml") == old_values, "native settings changed")
             b.publish(web, [restored, legacy])
             phase("migration-rollback")
             b.verify_install(root, restored_zip)
+            after = update_rules(root)
+            (report / "rollback-update-rules.json").write_text(json.dumps({"before": rules, "after": after}))
+            b.require(not after, f"rollback left update rules: {after}")
             final = phase("migration-final")
             b.require(final["rti_sha256"] == baseline["rti_sha256"], "RTI changed after rollback")
             b.require(m.read(retry) == retry_before, "legacy journal changed")

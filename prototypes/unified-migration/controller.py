@@ -26,6 +26,40 @@ def upgrade(wanted):
               "disable update")
 
 
+
+def unpin_rollback():
+    # Only the disposable test profile may have its update rules changed.
+    b.require((b.BASE.parents[2] / ".rarturbo-disposable-ci").is_file(),
+              "not a disposable Kodi profile")
+    # Kodi RC2's AddonInfo Auto update toggle clears PIN_OLD_VERSION (and
+    # all other rules). The offline runner requires exactly the pin first.
+    b.require(b.result("Settings.SetSettingValue", setting="general.addonupdates", value=0),
+              "enable update before unpin")
+    x = b.xbmc
+    x.executebuiltin('ActivateWindow(addonbrowser,"addons://user/all",return)')
+    b.wait_for(lambda: x.getCondVisibility("Window.IsActive(10040)"),
+               "addon browser not active")
+    x.executebuiltin("SetFocus(50)")
+    selected = lambda: x.getInfoLabel("Container.ListItem.Property(Addon.ID)")
+    # Search by exact addon ID, not a localized label or fixed item position.
+    for _ in range(40):
+        if selected() == b.TURBO:
+            break
+        x.executebuiltin("Action(Down)")
+        b.require(not b.MONITOR.waitForAbort(0.25), "Kodi aborted during addon selection")
+    b.require(selected() == b.TURBO, "could not select exact Turbo addon")
+    x.executebuiltin("Action(Info)")
+    b.wait_for(lambda: x.getCondVisibility("Window.IsActive(10146)"),
+               "addon information not active")
+    b.wait_for(lambda: x.getCondVisibility("Control.IsEnabled(13)"),
+               "auto-update toggle unavailable")
+    x.executebuiltin("SendClick(10146,13)")
+    b.require(not b.MONITOR.waitForAbort(0.5), "Kodi aborted during unpin")
+    if x.getCondVisibility("Window.IsActive(10146)"):
+        x.executebuiltin("Action(Back)")
+    upgrade(ROLLBACK)
+
+
 def check_legacy(addon):
     for k, v in (("enabled", True), ("full_library", True), ("skip_existing", False),
                  ("show_progress", False), ("skip_deferred", False), ("test_total", True),
@@ -84,7 +118,7 @@ def run(config, report):
         report.update(b.archive_read(True))
     elif phase == "migration-rollback":
         b.require(version() == HYBRID and not b.enabled(b.LEGACY), "rollback precondition")
-        upgrade(ROLLBACK)
+        unpin_rollback()
         manifest = b.BASE.parent.parent / "addons" / b.TURBO / "addon.xml"
         b.require(not ET.parse(manifest).getroot().findall("extension[@point='xbmc.service']"),
                   "restored package still has worker")
