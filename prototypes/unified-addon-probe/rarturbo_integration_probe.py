@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Inert unless the disposable test profile contains an explicit fixture marker."""
+import json
+import os
+from pathlib import Path
+from urllib.parse import quote
+
+import xbmc
+import xbmcaddon
+import xbmcvfs
+
+PROVIDER = "vfs.rar.turbo"
+CONTROL = "service.rarturbo.integrationprobe"
+FLAG = "rarturbo_probe_flag"
+
+def run():
+    base = Path(xbmcvfs.translatePath("special://profile/")) / "rarturbo-integration-probe"
+    marker = base / "fixture.json"
+    if not marker.is_file():
+        return
+    config = json.loads(marker.read_text(encoding="utf-8"))
+    if (config.get("schema") != 1 or config.get("mode") not in ("control", "hybrid")
+            or config.get("phase") not in (1, 2)):
+        return
+    result = {"phase": config["phase"], "mode": config["mode"], "ok": False}
+    try:
+        # Distinguish the self-context of the integrated service from an
+        # external service. Settings must always belong to the native provider.
+        self_addon = xbmcaddon.Addon()
+        expected_self = PROVIDER if config["mode"] == "hybrid" else CONTROL
+        if self_addon.getAddonInfo("id") != expected_self:
+            raise RuntimeError("incorrect service context")
+        result["self_id"] = expected_self
+        if not xbmc.getCondVisibility("System.AddonIsEnabled(" + PROVIDER + ")"):
+            raise RuntimeError("native provider disabled")
+        native = xbmcaddon.Addon(PROVIDER)
+        if not native.getSettingBool("rarturbo_enabled"):
+            raise RuntimeError("Turbo not enabled in synthetic profile")
+        phase = config["phase"]
+        # The same addon settings should be available from both API contexts.
+        prior = native.getSettingBool(FLAG)
+        if phase == 1 and prior or phase == 2 and not prior:
+            raise RuntimeError("setting persistence mismatch")
+        if config["mode"] == "hybrid" and self_addon.getSettingBool(FLAG) != prior:
+            raise RuntimeError("self settings differ")
+        result["prior_flag"] = prior
+        # Read only a synthetic archive created by the harness. No media
+        # database queries, network shares, server, or real library.
+        root = "rar://" + quote(str(base / "fixture.rar"), safe="") + "/"
+        _, files = xbmcvfs.listdir(root)
+        if "movie.bin" not in files:
+            raise RuntimeError("native RAR listing failed")
+        result["listing"] = True
+        reference = (base / "movie.bin").read_bytes()
+        handle = xbmcvfs.File(root + "movie.bin")
+        try:
+            actual = bytearray()
+            while len(actual) < len(reference):
+                chunk = handle.readBytes(min(8192, len(reference) - len(actual)))
+                if not chunk:
+                    break
+                actual.extend(chunk)
+            if actual != reference or handle.readBytes(1):
+                raise RuntimeError("native RAR byte comparison failed")
+        finally:
+            handle.close()
+        result["read_bytes"] = len(actual)
+        profile = Path(xbmcvfs.translatePath(native.getAddonInfo("profile")))
+        result["rti_count"] = len(list((profile / "rarturbo-index").glob("*.rti")))
+        if result["rti_count"] == 0:
+            raise RuntimeError("no local Turbo index from synthetic archive")
+        if phase == 1:
+            writer = self_addon if config["mode"] == "hybrid" else native
+            if not writer.setSettingBool(FLAG, True):
+                raise RuntimeError("setting write failed")
+            if not xbmcaddon.Addon(PROVIDER).getSettingBool(FLAG):
+                raise RuntimeError("new native settings view did not see write")
+        result["ok"] = True
+    except Exception as exc:
+        # Synthetic data only. Keep the report concise.
+        result["error"] = str(exc)
+    finally:
+        path = base / "result.json"
+        tmp = base / "result.tmp"
+        tmp.write_text(json.dumps(result), encoding="utf-8")
+        os.replace(tmp, path)
+        xbmc.log("RAR Turbo integration probe " + json.dumps(result), xbmc.LOGINFO)
+        # Only the explicit disposable fixture marker reaches this point.
+        xbmc.executebuiltin("Quit")
+
+if __name__ == "__main__":
+    run()
