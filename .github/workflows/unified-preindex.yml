@@ -52,7 +52,7 @@ jobs:
           if ((Get-Content native-artifact/TURBO-REVISION.txt -Raw).Trim() -ne '7f390295cdc5d07582bc9987617321b9878d90d4') { throw 'Wrong native revision' }
           Invoke-WebRequest -Uri 'https://mirrors.kodi.tv/releases/windows/win64/kodi-22.0-Piers_rc2-x64.exe' -OutFile kodi-rc2.exe
           if ((Get-FileHash kodi-rc2.exe -Algorithm SHA256).Hash -ne '2823DB44E0B8ED9184F9ACB26FDDFB6E63875CE070DDF506E8B225CE0773EDE6') { throw 'Wrong Kodi installer' }
-      - name: Check real worker disabled, then enabled in a clean empty library
+      - name: Check worker disabled, empty library and a real synthetic movie record
         shell: pwsh
         run: |
           python prototypes/unified-addon-probe/run_windows.py --root "$env:RUNNER_TEMP/rar-kodi-real-worker" --installer kodi-rc2.exe --addon native-artifact/vfs.rar.turbo-windows-x64.zip --mode control --preindex-source preindex-source/service.rarturbo.preindex --report worker-report

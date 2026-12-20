@@ -28,8 +28,11 @@ conservative first integration, not the finished zero-configuration UX.
 CI exercises the unmodified worker tests, assembly/guard tests, and a
 disposable Windows Kodi profile with the actual worker. Phase 1 starts
 with worker disabled; phase 2 enables full mode in an empty library and
-requires completion of its real JSON-RPC pass. Both phases still do the
-independent synthetic RAR listing and byte comparison.
+requires completion of its real JSON-RPC pass. Phase 3 seeds a single
+synthetic movie record into Kodi's own disposable SQLite database while
+Kodi is stopped, removes the sole test RTI, and requires the actual worker
+to generate a new RTI before the external test probe reads the archive.
+All phases still do the independent byte comparison.
 
 Next gates:
 - Verify actual ZIP/repository installation, enable and disable, upgrades,

@@ -6,12 +6,45 @@ import os
 from pathlib import Path
 import random
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from urllib.parse import quote
 
 from prepare import prepare
+
+def add_disposable_movie(root, fixture, addon_data):
+    # This function is ONLY called after graceful shutdown in our fresh
+    # marked extraction. Never use direct SQL on a user's real library.
+    if not (root / ".rarturbo-disposable-ci").is_file():
+        raise ValueError("Not a disposable fixture")
+    databases = list((root / "portable_data/userdata/Database").glob("MyVideos*.db"))
+    if len(databases) != 1:
+        raise RuntimeError("Expected exactly one fresh video database")
+    rar_root = "rar://" + quote(str(fixture / "fixture.rar"), safe="") + "/"
+    with sqlite3.connect(databases[0]) as db:
+        if db.execute("SELECT COUNT(*) FROM movie").fetchone()[0] != 0:
+            raise RuntimeError("Test library must be empty")
+        path_id = db.execute("INSERT INTO path(strPath) VALUES (?)", (rar_root,)).lastrowid
+        file_id = db.execute("INSERT INTO files(idPath,strFilename,playCount) VALUES (?,?,0)",
+                             (path_id, "movie.bin")).lastrowid
+        movie_id = db.execute("INSERT INTO movie(idFile,c00,c22,c23) VALUES (?,?,?,?)",
+                              (file_id, "Synthetic RAR integration test", rar_root, path_id)).lastrowid
+        version_id, item_type = db.execute(
+            "SELECT id,itemType FROM videoversiontype ORDER BY id LIMIT 1").fetchone()
+        db.execute("INSERT INTO videoversion(idFile,idMedia,media_type,itemType,idType) VALUES (?,?,?,?,?)",
+                   (file_id, movie_id, "movie", item_type, version_id))
+        if db.execute("SELECT COUNT(*) FROM movie_view WHERE idMovie=?", (movie_id,)).fetchone()[0] != 1:
+            raise RuntimeError("Fixture not visible in Kodi's movie view")
+    # Phase 1 created a test RTI, phase 2 left it unchanged. Remove the
+    # sole synthetic index after shutdown to require fresh worker creation.
+    rti = list((addon_data / "rarturbo-index").glob("*.rti"))
+    if len(rti) != 1:
+        raise RuntimeError("Expected exactly one synthetic index")
+    rti[0].unlink()
+
 
 def run(root, native_zip, mode, report, preindex_source=None):
     if root.exists():
@@ -49,7 +82,7 @@ def run(root, native_zip, mode, report, preindex_source=None):
     maker = Path(__file__).resolve().parents[2] / "tests" / "make_legacy_fixture.py"
     subprocess.run([sys.executable, str(maker), str(fixture / "movie.bin"), str(fixture / "fixture.rar")], check=True)
     report.mkdir(parents=True, exist_ok=True)
-    for phase in (1, 2):
+    for phase in ((1, 2, 3) if preindex_source is not None else (1, 2)):
         if preindex_source is not None and phase == 2:
             # Offline edit of only the disposable profile after Kodi shut down.
             saved = ET.parse(addon_data / "settings.xml")
@@ -61,6 +94,8 @@ def run(root, native_zip, mode, report, preindex_source=None):
                 setting.attrib.pop("default", None)
                 setting.text = value
             saved.write(addon_data / "settings.xml", encoding="utf-8", xml_declaration=True)
+        if preindex_source is not None and phase == 3:
+            add_disposable_movie(root, fixture, addon_data)
         result = fixture / "result.json"
         result.unlink(missing_ok=True)
         (fixture / "fixture.json").write_text(json.dumps({"schema": 1, "mode": mode, "phase": phase, "real_preindex": preindex_source is not None}), encoding="utf-8")
@@ -85,6 +120,8 @@ def run(root, native_zip, mode, report, preindex_source=None):
                     raise RuntimeError("The actual worker did not start")
                 if ("RAR Turbo preindex: attempted=0 " in log_text) != (phase == 2):
                     raise RuntimeError("Real worker did not respect disabled/enabled state")
+                if ("RAR Turbo preindex: attempted=1 listed=1 " in log_text) != (phase == 3):
+                    raise RuntimeError("Actual worker did not list the synthetic library archive")
                 if "RAR Turbo preindex: pass failed" in log_text:
                     raise RuntimeError("Real worker reported a failing pass")
         finally:

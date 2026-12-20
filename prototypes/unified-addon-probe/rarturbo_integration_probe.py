@@ -20,7 +20,7 @@ def run():
         return
     config = json.loads(marker.read_text(encoding="utf-8"))
     if (config.get("schema") != 1 or config.get("mode") not in ("control", "hybrid")
-            or config.get("phase") not in (1, 2)):
+            or config.get("phase") not in ((1, 2, 3) if config.get("real_preindex") else (1, 2))):
         return
     result = {"phase": config["phase"], "mode": config["mode"], "ok": False}
     try:
@@ -39,7 +39,7 @@ def run():
         phase = config["phase"]
         # The same addon settings should be available from both API contexts.
         prior = native.getSettingBool(FLAG)
-        if phase == 1 and prior or phase == 2 and not prior:
+        if phase == 1 and prior or phase >= 2 and not prior:
             raise RuntimeError("setting persistence mismatch")
         if config["mode"] == "hybrid" and self_addon.getSettingBool(FLAG) != prior:
             raise RuntimeError("self settings differ")
@@ -49,13 +49,14 @@ def run():
             # worker has initialized and, in phase 2, completed an empty pass.
             monitor = xbmc.Monitor()
             log = Path(xbmcvfs.translatePath("special://logpath/")) / "kodi.log"
+            expected_pass = "RAR Turbo preindex: attempted=0 " if phase == 2 else "RAR Turbo preindex: attempted=1 listed=1 "
             for _ in range(60):
                 try:
                     output = log.read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     output = ""
                 if ("RAR Turbo integrated preindex: service ready" in output and
-                        (phase == 1 or "RAR Turbo preindex: attempted=0 " in output)):
+                        (phase == 1 or expected_pass in output)):
                     break
                 if monitor.waitForAbort(1):
                     raise RuntimeError("Kodi aborted before worker initialized")
@@ -63,6 +64,15 @@ def run():
                 raise RuntimeError("Actual Preindex worker did not reach expected state")
             result["preindex_service_ready"] = True
             result["preindex_empty_pass"] = phase == 2
+            if phase == 3:
+                profile = Path(xbmcvfs.translatePath(native.getAddonInfo("profile")))
+                # No listing by this probe has occurred yet in this phase.
+                result["preindex_created_rti"] = len(list((profile / "rarturbo-index").glob("*.rti")))
+                if result["preindex_created_rti"] != 1:
+                    raise RuntimeError("Actual worker did not create an RTI before playback")
+                # Expose only counters, not paths or the full log.
+                result["preindex_pass"] = next(line.split("RAR Turbo preindex: ", 1)[1]
+                    for line in output.splitlines() if expected_pass in line)
         # Read only a synthetic archive created by the harness. No media
         # database queries, network shares, server, or real library.
         root = "rar://" + quote(str(base / "fixture.rar"), safe="") + "/"
