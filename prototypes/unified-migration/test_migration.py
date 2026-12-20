@@ -3,9 +3,11 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from argparse import Namespace
 import xml.etree.ElementTree as ET
 
 import migration as m
+import prepare_upgrade as u
 
 
 class MigrationTests(unittest.TestCase):
@@ -89,6 +91,58 @@ class MigrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.rollback(self.native, self.backup)
         self.assertEqual(self.n.read_bytes(), changed)
+
+
+class PrepareUpgradeTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.args = Namespace(userdata=root / "userdata", native_id="vfs.rar", offline_copy=True,
+                              backup=root / "backup", source_version="22.0.5.8",
+                              target_version="22.0.5.11", preview=False)
+        data = self.args.userdata / "addon_data"
+        native, legacy = data / self.args.native_id, data / u.LEGACY
+        native.mkdir(parents=True)
+        legacy.mkdir()
+        self.n, self.l = native / "settings.xml", legacy / "settings.xml"
+        self.n.write_bytes(b'<settings version="4"><setting id="rarturbo_enabled">true</setting></settings>')
+        self.l.write_bytes(b'<settings version="4"><setting id="enabled">true</setting></settings>')
+        self.r = legacy / "retry-turbo-v1.json"
+        self.r.write_bytes(b'{"schema":1,"namespace":"old","entries":{}}')
+
+    def test_preview_cancel_and_confirm(self):
+        old = self.n.read_bytes()
+        self.args.preview = True
+        self.assertFalse(u.prepare(self.args, lambda _: self.fail("preview prompted"), lambda _: None))
+        self.args.preview = False
+        self.assertFalse(u.prepare(self.args, lambda _: "no", lambda _: None))
+        self.assertEqual(self.n.read_bytes(), old)
+        self.assertFalse(self.args.backup.exists())
+        self.assertTrue(u.prepare(self.args, lambda _: "MIGRERA", lambda _: None))
+        self.assertEqual((self.args.backup / "native-settings-original.xml").read_bytes(), old)
+        self.assertEqual((self.args.backup / "legacy-settings-original.xml").read_bytes(), self.l.read_bytes())
+        self.assertEqual((self.args.backup / "legacy-retry-original.json").read_bytes(), self.r.read_bytes())
+        values = m.parse(self.n.read_bytes())[1]
+        for k in m.DISARM:
+            self.assertEqual(values[m.PREFIX+k].text, "false")
+        self.assertTrue(self.r.exists())
+
+    def test_source_changes_after_prompt(self):
+        old = self.n.read_bytes()
+        def change(_):
+            self.l.write_bytes(self.l.read_bytes().replace(b"true", b"false"))
+            return "MIGRERA"
+        with self.assertRaises(ValueError):
+            u.prepare(self.args, change, lambda _: None)
+        self.assertFalse(self.args.backup.exists())
+        self.assertEqual(self.n.read_bytes(), old)
+
+    def test_reject_backup_inside_profile(self):
+        self.args.backup = self.args.userdata / "backup"
+        with self.assertRaises(ValueError):
+            u.prepare(self.args, lambda _: self.fail("unsafe path prompted"), lambda _: None)
+        self.assertFalse(self.args.backup.exists())
 
 
 if __name__ == "__main__":

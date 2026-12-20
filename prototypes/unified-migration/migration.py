@@ -115,13 +115,33 @@ def apply(native, legacy, backup, approved):
     require(plan(native, legacy, approved["source_version"], approved["target_version"]) == approved,
             "profile changed since plan or plan invalid")
     original = read(native / "settings.xml")
+    legacy_original = read(legacy / "settings.xml")
+    retry_path = legacy / "retry-turbo-v1.json"
+    retry_original = read(retry_path) if retry_path.exists() else None
+    require(digest(original) == approved["native_sha256"] and
+            digest(legacy_original) == approved["legacy_sha256"] and
+            (digest(retry_original) if retry_original is not None else None) == approved["legacy_retry_sha256"],
+            "profile changed since plan")
     root, _ = parse(original)
     for k, v in approved["worker_values"].items():
         ET.SubElement(root, "setting", id=k).text = v
     # Backup first; refuse to overwrite a previously used backup directory.
     backup.mkdir(parents=False, exist_ok=False)
-    (backup / "native-settings-original.xml").write_bytes(original)
-    (backup / "approved-plan.json").write_text(json.dumps(approved, indent=2), encoding="utf-8")
+    snapshots = {"native-settings-original.xml": original,
+                 "legacy-settings-original.xml": legacy_original,
+                 "approved-plan.json": json.dumps(approved, indent=2).encode("utf-8")}
+    if retry_original is not None:
+        snapshots["legacy-retry-original.json"] = retry_original
+    for name, data in snapshots.items():
+        path = backup / name
+        with path.open("xb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        require(path.read_bytes() == data, "backup verification failed")
+    # Confirm the source still matches after the backup, before changing it.
+    require(plan(native, legacy, approved["source_version"], approved["target_version"]) == approved,
+            "profile changed during backup")
     atomic_write(native / "settings.xml", ET.tostring(root, encoding="utf-8", xml_declaration=True))
 
 

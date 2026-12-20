@@ -24,16 +24,52 @@ and legacy settings/retry, and offline removal of imported keys. Actual
 native-only package rollback timed out, so legacy reactivation and final
 restart remain UNVERIFIED. The repository did fetch the new index; the
 previous upgrade logged Kodi pinning the old version 22.0.5.6000.
-Pinned AddonInstaller.cpp can set PIN_OLD_VERSION and AddonUpdateRules.cpp
-excludes entries with update rules from auto-update. Likely blocker,
-not yet independently proven against the disposable DB. Prepared, not run: the offline runner reads the disposable Addons DB in
-read-only mode and requires exactly PIN_OLD_VERSION (2). The controller
-then selects the exact installed addon by ID in Kodi's addon browser,
-uses the AddonInfo Auto update toggle (which clears rules via Kodi), and
-requests the native-only repository update. Other rules fail closed.
-The offline runner checks package identity and that rules are cleared.
-No database writes or production changes. GUI flow and rollback are
-UNVERIFIED; run the targeted migration CI only on explicit approval.
-Synthetic .6000/.6001/.6003 versions are test-only; .6003 is a forward
-update to native-only, not a proven downgrade. No production release.
-Two CI attempts used in the previous work moment. A targeted rollback CI run is now approved; review its report separately before any further changes.
+CI 50633763899 repeated the successful install/baseline/hybrid phases,
+read-only confirmed exactly PIN_OLD_VERSION (2), and reached the explicit
+UI-unpin path but the native-only repository upgrade still timed out.
+Automatic package rollback is deferred by user decision, not a release
+gate. Synthetic .6000/.6001/.6003 versions are test-only; the last is a
+forward update, not a downgrade. No production release.
+
+## Explicit offline preparation (locally tested, not a released installer)
+
+`prepare_upgrade.py` wraps the validated migration plan. It previews the
+operation, requires the operator to disable legacy Preindex and close
+Kodi, and requires typing MIGRERA. Native settings, legacy settings and
+any legacy retry journal are backed up byte-for-byte, with readback
+verification, before settings are atomically migrated. Indexes are left
+in place and never copied/deleted. Existing destinations, redirected
+profile folders, changed sources and reused backup folders fail closed.
+The legacy addon remains disabled; the integrated worker, full-library
+scan and publication remain off until explicitly enabled. No addon
+installation, database change or library scan is performed by this tool.
+
+On Windows (the server's portable profile is normally
+`C:\Kodi22\portable_data\userdata`), first save an independent profile
+backup and the old addon ZIPs. Disable legacy Preindex in Kodi, exit Kodi,
+and run the script with the actual userdata path and old/new package
+versions, initially with `--preview`:
+
+```
+python prepare_upgrade.py --userdata "C:\Kodi22\portable_data\userdata" --source-version OLD --target-version NEW --preview
+```
+
+Replace OLD/NEW with the actual package/build versions; these are
+operator-supplied labels, not package verification. Remove `--preview`
+when ready to confirm. The program checks for Kodi.exe on Windows
+unless explicitly handling a disconnected profile copy. For iOS only
+use an independently backed-up, detached copy of the exact test app's
+userdata with `--offline-copy --native-id vfs.rar`; actual IPA
+packaging/signing and profile transfer still need verification. A fresh
+profile without legacy settings needs no migration. Never run this
+against a live/synced profile or upload the backup (settings may contain
+private paths). Retain backups and the original native/legacy packages:
+if a manual recovery is needed, close Kodi and use the original exact
+settings backup only after checking that newer profile edits will not be
+overwritten. Keep the existing RTI data. Manual package recovery has not
+yet been validated on user devices; do not treat it as automated.
+
+Nine local unit tests pass including preview/cancel, explicit confirmation
+and exact backup, changed-source rejection, and backup-path rejection.
+The Windows process check and iOS transfer remain unverified in actual
+device use. No new CI, installation or binary build for this change.
