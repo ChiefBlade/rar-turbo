@@ -645,5 +645,22 @@ class PublisherTests(unittest.TestCase):
         self.assertTrue(self.target.exists())
 
 
+
+class WindowsCacheIdentityTests(unittest.TestCase):
+    def test_drive_path_matches_native_forward_slashes(self):
+        from urllib.parse import quote
+        from cacheprobe import archive_path
+        def root(path):
+            return "rar://" + quote(path, safe="") + "/"
+        for slash, backslash in (("D:/video/test.rar", r"D:\video\test.rar"),
+                                 ("c:/Films/åäö/test.rar", r"c:\Films\åäö\test.rar")):
+            self.assertEqual(archive_path(root(backslash)), slash)
+            self.assertEqual(cache_name(root(backslash)), cache_name(root(slash)))
+            self.assertEqual(cache_name(root(backslash))[1], "test.rar")
+        # No guesswork about any other protocol or path style.
+        for value in (r"/tmp/a\b.rar", r"smb://server/video/a\b.rar",
+                      r"nfs://server/video/a\b.rar", r"\\server\share\a.rar", r"D:relative\a.rar"):
+            self.assertEqual(archive_path(root(value)), value)
+
 if __name__ == "__main__":
     unittest.main()

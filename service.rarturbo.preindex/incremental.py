@@ -2,8 +2,7 @@
 """Advisory endpoint checks for RTI1. Native Open still validates every volume."""
 import os
 import struct
-from urllib.parse import unquote
-from cacheprobe import cache_name, record_digest, MAX_BYTES
+from cacheprobe import archive_path, cache_name, record_digest, MAX_BYTES
 
 
 def endpoints(data, archive, all_volumes=False):
@@ -70,7 +69,7 @@ def endpoint_match(probe, root, stat, ready):
         values = endpoints(data, archive)
         if not values:
             return None
-        source = unquote(root[6:].partition("/")[0])
+        source = archive_path(root)
         parent = source[:-len(archive)]
         for volume, size, modified in values:
             if not ready():

@@ -14,8 +14,19 @@ MAX_BYTES = 4 * 1024 * 1024
 COUNTERS = ("created", "updated", "existing", "no_matching_record", "unconfirmed")
 
 
-def cache_name(root):
+def archive_path(root):
     archive = unquote(root[6:].partition("/")[0])
+    # Kodi's RAR VFS passes absolute Windows drive paths to RAR Turbo
+    # with forward slashes even if the library URL encoded backslashes.
+    # Do NOT normalize SMB, NFS, Unix names, UNC paths, case or dot segments.
+    if (len(archive) >= 3 and archive[0] in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+            and archive[1] == ":" and archive[2] in "/\\"):
+        archive = archive.replace("\\", "/")
+    return archive
+
+
+def cache_name(root):
+    archive = archive_path(root)
     h = 14695981039346656037
     for byte in archive.encode("utf-8"):
         h = ((h ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
