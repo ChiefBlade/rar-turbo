@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Real Kodi repository ZIP installation in a fresh Windows CI extraction."""
 import argparse
+import base64
+import gzip
+import re
 from functools import partial
 import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -15,6 +18,8 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+from urllib.request import build_opener, HTTPRedirectHandler
+from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "unified-preindex"))
@@ -70,6 +75,10 @@ def publish(web, manifests):
     tmp = path.with_suffix(".tmp")
     xml(tmp, root)
     os.replace(tmp, path)
+    digest_path = web / "addons.xml.sha256"
+    digest_tmp = digest_path.with_suffix(".tmp")
+    digest_tmp.write_text(hashlib.sha256(path.read_bytes()).hexdigest(), encoding="ascii")
+    os.replace(digest_tmp, digest_path)
 
 
 def verify_install(root, package_path):
@@ -80,6 +89,88 @@ def verify_install(root, package_path):
             require(actual.is_file() and actual.read_bytes() == archive.read(info),
                     "installed package differs: " + info.filename)
     return len(files)
+
+
+def official_stock(web):
+    """Retrieve actual official x64 stock RAR, never a renamed Turbo DLL.
+
+    Pin version and verify publisher-provided SHA256, report exact obtained
+    digest. If unavailable, keep testing the other gates and fail stock gate.
+    """
+    base = "https://mirrors.kodi.tv/addons/piers/"
+    class DigestRedirect(HTTPRedirectHandler):
+        digest = None
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            value = headers.get("Content-SHA256")
+            if value and req.full_url.startswith(base):
+                self.digest = base64.b64decode(value).hex()
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    def fetch(url, limit):
+        redirect = DigestRedirect()
+        with build_opener(redirect).open(url, timeout=30) as response:
+            value = response.headers.get("Content-SHA256")
+            digest = redirect.digest
+            if value and response.geturl().startswith(base):
+                digest = base64.b64decode(value).hex()
+            data = response.read(limit + 1)
+        require(len(data) <= limit, "official download exceeds test limit")
+        return data, digest
+
+    def digest_text(path):
+        data, _ = fetch(path, 4096)
+        digest = data.decode("ascii").split()[0].lower()
+        require(bool(re.fullmatch(r"[a-f0-9]{64}", digest)), "invalid official checksum")
+        return digest
+
+    try:
+        index, _ = fetch(base + "addons.xml.gz", 20 * 1024**2)
+        require(hashlib.sha256(index).hexdigest() == digest_text(base + "addons.xml.gz?sha256"),
+                "official index checksum mismatch")
+        items = ET.fromstring(gzip.decompress(index))
+        candidates = []
+        for item in items.findall("addon"):
+            if item.get("id") != "vfs.rar" or item.get("version") != "22.0.5":
+                continue
+            path = item.findtext("extension[@point='xbmc.addon.metadata']/path") or ""
+            if ("windows" in path.lower() or "win64" in path.lower()) and (
+                    "x86_64" in path.lower() or "x64" in path.lower() or "amd64" in path.lower() or "win64" in path.lower()):
+                candidates.append(path)
+        require(len(candidates) == 1, "no unique official stock 22.0.5 Windows x64 package")
+        official_path = candidates[0]
+        require(not official_path.startswith("/") and ".." not in official_path.split("/") and
+                official_path.endswith(".zip"), "unexpected official archive path")
+        url = base + quote(official_path, safe="/+._-")
+        data, expected = fetch(url, 20 * 1024**2)
+        if expected is None:
+            try:
+                expected = digest_text(url + ".sha256")
+            except Exception:
+                expected = digest_text(url + "?sha256")
+        digest = hashlib.sha256(data).hexdigest()
+        require(digest == expected, "official stock ZIP digest mismatch")
+        target = web / "vfs.rar/vfs.rar-22.0.5.zip"
+        target.parent.mkdir()
+        target.write_bytes(data)
+        with zipfile.ZipFile(target) as z:
+            require(z.testzip() is None, "corrupt stock ZIP")
+            manifest = ET.fromstring(z.read("vfs.rar/addon.xml"))
+            require(manifest.get("id") == "vfs.rar" and manifest.get("version") == "22.0.5",
+                    "unexpected stock manifest")
+            ext = manifest.find("extension[@point='kodi.vfs']")
+            require(ext is not None and ext.get("library_windows") and
+                    "vfs.rar/" + ext.get("library_windows") in z.namelist(), "stock Windows binary missing")
+        # Only the repository index gets the local package path; installed
+        # stock addon.xml and vendor binary remain entirely unmodified.
+        metadata = manifest.find("extension[@point='xbmc.addon.metadata']")
+        if metadata is not None:
+            for path in metadata.findall("path"):
+                metadata.remove(path)
+        print("Official stock ZIP SHA256=" + digest, flush=True)
+        return manifest, target
+    except Exception as exc:
+        print("Stock fixture unavailable: " + type(exc).__name__ + ": " + str(exc), flush=True)
+        return None, None
 
 
 def setup_fixture(root, installer, native_zip, preindex, web, endpoint):
@@ -101,7 +192,10 @@ def setup_fixture(root, installer, native_zip, preindex, web, endpoint):
     first, first_zip = package(hybrid, web, VERSIONS[0])
     second, second_zip = package(hybrid, web, VERSIONS[1])
     legacy, legacy_zip = package(preindex, web)
-    publish(web, [first, legacy])
+    stock, stock_zip = (None, None)
+    if not (root / "addons/vfs.rar/addon.xml").is_file():
+        stock, stock_zip = official_stock(web)
+    publish(web, [first, legacy] + ([stock] if stock is not None else []))
 
     # The controller and local repo are the only added system fixtures.
     # Neither the Turbo nor legacy target is ever registered/bundled.
@@ -120,6 +214,7 @@ def setup_fixture(root, installer, native_zip, preindex, web, endpoint):
     ext = ET.SubElement(repo, "extension", point="xbmc.addon.repository")
     directory = ET.SubElement(ext, "dir")
     ET.SubElement(directory, "info").text = endpoint + "/addons.xml"
+    ET.SubElement(directory, "checksum", verify="sha256").text = endpoint + "/addons.xml.sha256"
     ET.SubElement(directory, "datadir").text = endpoint
     metadata = ET.SubElement(repo, "extension", point="xbmc.addon.metadata")
     ET.SubElement(metadata, "platform").text = "all"
@@ -140,19 +235,20 @@ def setup_fixture(root, installer, native_zip, preindex, web, endpoint):
     fixture.mkdir(parents=True)
     settings = ET.Element("settings", version="2")
     ET.SubElement(settings, "setting", id="addons.autoupdates").text = "2"
+    ET.SubElement(settings, "setting", id="debug.showloginfo").text = "true"
     xml(profile / "guisettings.xml", settings)
     (fixture / "movie.bin").write_bytes(random.Random(22).randbytes(180000))
     maker = HERE.parents[1] / "tests/make_legacy_fixture.py"
     subprocess.run([sys.executable, str(maker), str(fixture / "movie.bin"),
                     str(fixture / "fixture.rar")], check=True)
-    return fixture, first_zip, second, second_zip, legacy, legacy_zip
+    return fixture, first_zip, second, second_zip, legacy, legacy_zip, stock, stock_zip
 
 
-def phase(root, fixture, name, report):
+def phase(root, fixture, name, report, stock_version=None):
     result = fixture / "result.json"
     result.unlink(missing_ok=True)
     (fixture / "fixture.json").write_text(json.dumps(
-        {"schema": "rarturbo-install-ci-v1", "phase": name, "versions": VERSIONS}), encoding="utf-8")
+        {"schema": "rarturbo-install-ci-v1", "phase": name, "versions": VERSIONS, "stock_version": stock_version}), encoding="utf-8")
     proc = subprocess.Popen([str(root / "Kodi.exe"), "-p", "-debug"], cwd=root)
     try:
         deadline = time.monotonic() + 180
@@ -197,33 +293,37 @@ def run(root, installer, native_zip, preindex, report):
         server_thread = threading.Thread(target=server.serve_forever, daemon=True)
         server_thread.start()
         try:
-            fixture, first_zip, second, second_zip, legacy, legacy_zip = setup_fixture(
+            fixture, first_zip, second, second_zip, legacy, legacy_zip, stock_manifest, stock_zip = setup_fixture(
                 root, installer, native_zip, preindex, web,
                 f"http://127.0.0.1:{server.server_port}")
-            installed = phase(root, fixture, "install", report)
+            stock_version = stock_manifest.get("version") if stock_manifest is not None else None
+            installed = phase(root, fixture, "install", report, stock_version)
             first_files = verify_install(root, first_zip)
             before = phase(root, fixture, "restart", report)
-            publish(web, [second, legacy])
+            publish(web, [second, legacy] + ([stock_manifest] if stock_manifest is not None else []))
             after = phase(root, fixture, "upgrade", report)
             second_files = verify_install(root, second_zip)
             legacy_files = verify_install(root, legacy_zip)
             require(before["rti_sha256"] == after["rti_sha256"], "unchanged RTI differs after upgrade")
-            phase(root, fixture, "legacy", report)
-            if installed["stock_available"]:
+            conflict = phase(root, fixture, "legacy", report, stock_version)
+            stock_available = conflict.get("stock_conflict_staged", False)
+            if stock_available:
                 phase(root, fixture, "stock-conflict", report)
                 stock = phase(root, fixture, "stock-only", report)
                 require(stock["rti_sha256"] == after["rti_sha256"], "stock rollback modified Turbo cache")
-            for package_path in (first_zip, second_zip, legacy_zip):
+            if stock_zip is not None:
+                verify_install(root, stock_zip)
+            for package_path in (first_zip, second_zip, legacy_zip) + ((stock_zip,) if stock_zip else ()):
                 url = "/" + package_path.relative_to(web).as_posix()
                 require(any(method == "GET" and path == url and code == "200"
                             for method, path, code in requests), "no real repo ZIP transfer: " + url)
             summary = {"repo_zip_installs_verified": True, "update_verified": True,
                        "installed_files": [first_files, second_files, legacy_files],
-                       "stock_conflict_verified": installed["stock_available"],
-                       "stock_rollback_verified": installed["stock_available"]}
+                       "stock_conflict_verified": stock_available,
+                       "stock_rollback_verified": stock_available}
             (report / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
             print(json.dumps(summary), flush=True)
-            require(installed["stock_available"], "Stock RAR was absent; stock conflict matrix remains open")
+            require(stock_available, "Stock RAR was absent; stock conflict matrix remains open")
         finally:
             server.shutdown()
             server_thread.join()

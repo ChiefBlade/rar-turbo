@@ -197,6 +197,9 @@ def run(config, report):
         if details(STOCK):
             set_enabled(STOCK, True)
             report["stock_conflict_staged"] = True
+        elif config.get("stock_version"):
+            install(STOCK, config["stock_version"])
+            report["stock_conflict_staged"] = True
     elif phase == "stock-conflict":
         require(enabled(TURBO) and enabled(STOCK) and not enabled(LEGACY), "stock conflict missing")
         wait_for(lambda: READY in log(), "worker not initialized")

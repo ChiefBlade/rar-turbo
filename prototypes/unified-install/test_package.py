@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Packaging checks independent of Kodi/Windows."""
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -34,6 +35,8 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual(verify_install(base, archive), 3)
                 publish(web, [manifest])
                 self.assertEqual(ET.parse(web / "addons.xml").getroot()[0].get("version"), version)
+                self.assertEqual((web / "addons.xml.sha256").read_text(),
+                                 hashlib.sha256((web / "addons.xml").read_bytes()).hexdigest())
             self.assertEqual(ET.parse(addon).getroot().get("version"), "22.0.5.6")
             (base / "portable_data/addons" / TURBO / "test.dll").write_bytes(b"bad")
             with self.assertRaises(RuntimeError):
