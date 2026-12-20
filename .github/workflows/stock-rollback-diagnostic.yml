@@ -1,0 +1,51 @@
+name: Stock rollback diagnostic
+on:
+  push:
+    branches: [feature/unified-addon-probe]
+    paths:
+      - 'prototypes/stock-rollback-diagnostic/**'
+      - '.github/workflows/stock-rollback-diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  kodi-windows:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 3a69ded3357c3d246cf0f9cb9b7b7b6766b0d18f
+          path: preindex-source
+          persist-credentials: false
+      - name: Check diagnostic syntax
+        run: python -m py_compile prototypes/stock-rollback-diagnostic/controller.py prototypes/stock-rollback-diagnostic/diagnose.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: vfs-rar-turbo-windows-x64
+          run-id: 50235068262
+          github-token: ${{ github.token }}
+          path: native-artifact
+      - name: Fetch pinned Kodi and native test package
+        shell: pwsh
+        run: |
+          $zip = 'native-artifact/vfs.rar.turbo-windows-x64.zip'
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'ca362688d2eaf203344747920efee81c1c91148e3caa301d5fa989b23e2ae948') { throw 'Wrong native artifact' }
+          if ((Get-Content native-artifact/TURBO-REVISION.txt -Raw).Trim() -ne '7f390295cdc5d07582bc9987617321b9878d90d4') { throw 'Wrong native revision' }
+          Invoke-WebRequest -Uri 'https://mirrors.kodi.tv/releases/windows/win64/kodi-22.0-Piers_rc2-x64.exe' -OutFile kodi-rc2.exe -TimeoutSec 90
+          if ((Get-FileHash kodi-rc2.exe -Algorithm SHA256).Hash -ne '2823DB44E0B8ED9184F9ACB26FDDFB6E63875CE070DDF506E8B225CE0773EDE6') { throw 'Wrong Kodi installer' }
+      - name: Compare stock before and after rollback and with fresh profile
+        shell: pwsh
+        run: |
+          python prototypes/stock-rollback-diagnostic/diagnose.py --root "$env:RUNNER_TEMP/rar-stock-diagnostic" --installer kodi-rc2.exe --addon native-artifact/vfs.rar.turbo-windows-x64.zip --preindex-source preindex-source/service.rarturbo.preindex --report stock-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stock-rollback-diagnostic-report
+          path: stock-report
+          if-no-files-found: warn
+          retention-days: 7
