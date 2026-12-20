@@ -19,7 +19,7 @@ class PackageTests(unittest.TestCase):
             addon.write_text(f'<addon id="{TURBO}" version="22.0.5.6"><extension point="kodi.vfs" library_windows="test.dll"/><extension point="xbmc.service" library="entry.py"/></addon>')
             dll = source / "test.dll"
             dll.write_bytes(bytes(range(256)))
-            (source / "entry.py").write_text("pass\n")
+            (source / "entry.py").write_bytes(b"pass\n")
             web = base / "repo"
             for version in VERSIONS:
                 manifest, archive = package(source, web, version)
