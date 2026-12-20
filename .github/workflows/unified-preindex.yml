@@ -4,6 +4,8 @@ on:
     branches: [feature/unified-addon-probe]
     paths:
       - 'prototypes/unified-preindex/**'
+      - 'prototypes/unified-addon-probe/run_windows.py'
+      - 'prototypes/unified-addon-probe/rarturbo_integration_probe.py'
       - '.github/workflows/unified-preindex.yml'
   workflow_dispatch:
 permissions:
