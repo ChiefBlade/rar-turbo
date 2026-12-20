@@ -3,7 +3,7 @@
 import json
 import os
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import xbmc
 import xbmcaddon
@@ -70,7 +70,25 @@ def run():
                 result["preindex_created_rti"] = len(list((profile / "rarturbo-index").glob("*.rti")))
                 if result["preindex_created_rti"] != 1:
                     raise RuntimeError("Actual worker did not create an RTI before playback")
-                # Expose only counters, not paths or the full log.
+                # This disposable database contains a single synthetic path.
+                rpc = json.loads(xbmc.executeJSONRPC(json.dumps({"jsonrpc":"2.0", "id":1,
+                    "method":"VideoLibrary.GetMovies", "params":{"properties":["file"]}})))
+                movie = rpc["result"]["movies"][0]["file"]
+                archive = unquote(movie[6:].partition("/")[0])
+                native_record = next((profile / "rarturbo-index").glob("*.rti"))
+                def key(value):
+                    h = 14695981039346656037
+                    for b in value.encode("utf-8"):
+                        h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+                    return str(h) + ".rti"
+                candidates = {"decoded":archive, "slashes":archive.replace(chr(92), "/"),
+                              "fixture":str(base / "fixture.rar"), "fixture_slashes":(base / "fixture.rar").as_posix()}
+                result["synthetic_library_url"] = movie
+                result["native_identity_matches"] = [name for name, value in candidates.items() if key(value)==native_record.name]
+                data = native_record.read_bytes()
+                size = int.from_bytes(data[4:12], "little")
+                result["native_record_archive"] = data[12:12+size].decode("utf-8")
+                # Expose only counters, not the full log.
                 result["preindex_pass"] = next(line.split("RAR Turbo preindex: ", 1)[1]
                     for line in output.splitlines() if expected_pass in line)
         # Read only a synthetic archive created by the harness. No media
