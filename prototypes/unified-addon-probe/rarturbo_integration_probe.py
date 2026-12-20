@@ -44,6 +44,25 @@ def run():
         if config["mode"] == "hybrid" and self_addon.getSettingBool(FLAG) != prior:
             raise RuntimeError("self settings differ")
         result["prior_flag"] = prior
+        if config.get("real_preindex"):
+            # The external probe must not quit before the actual bundled
+            # worker has initialized and, in phase 2, completed an empty pass.
+            monitor = xbmc.Monitor()
+            log = Path(xbmcvfs.translatePath("special://logpath/")) / "kodi.log"
+            for _ in range(60):
+                try:
+                    output = log.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    output = ""
+                if ("RAR Turbo integrated preindex: service ready" in output and
+                        (phase == 1 or "RAR Turbo preindex: attempted=0 " in output)):
+                    break
+                if monitor.waitForAbort(1):
+                    raise RuntimeError("Kodi aborted before worker initialized")
+            else:
+                raise RuntimeError("Actual Preindex worker did not reach expected state")
+            result["preindex_service_ready"] = True
+            result["preindex_empty_pass"] = phase == 2
         # Read only a synthetic archive created by the harness. No media
         # database queries, network shares, server, or real library.
         root = "rar://" + quote(str(base / "fixture.rar"), safe="") + "/"

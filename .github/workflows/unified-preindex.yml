@@ -1,0 +1,65 @@
+name: Integrated Preindex experiment
+on:
+  push:
+    branches: [feature/unified-addon-probe]
+    paths:
+      - 'prototypes/unified-preindex/**'
+      - '.github/workflows/unified-preindex.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 28c5a3812710be5e065f54e7c67983e107112c90
+          path: preindex-source
+          persist-credentials: false
+      - run: |
+          cp -r preindex-source/service.rarturbo.preindex .
+          python -m unittest discover -s prototypes/unified-preindex -v
+          python -m unittest discover -s preindex-source/tests -p test_preindex.py -v
+  kodi-windows:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 28c5a3812710be5e065f54e7c67983e107112c90
+          path: preindex-source
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vfs-rar-turbo-windows-x64
+          run-id: 50235068262
+          github-token: ${{ github.token }}
+          path: native-artifact
+      - name: Fetch pinned Kodi and native test package
+        shell: pwsh
+        run: |
+          $zip = 'native-artifact/vfs.rar.turbo-windows-x64.zip'
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'ca362688d2eaf203344747920efee81c1c91148e3caa301d5fa989b23e2ae948') { throw 'Wrong native artifact' }
+          if ((Get-Content native-artifact/TURBO-REVISION.txt -Raw).Trim() -ne '7f390295cdc5d07582bc9987617321b9878d90d4') { throw 'Wrong native revision' }
+          Invoke-WebRequest -Uri 'https://mirrors.kodi.tv/releases/windows/win64/kodi-22.0-Piers_rc2-x64.exe' -OutFile kodi-rc2.exe
+          if ((Get-FileHash kodi-rc2.exe -Algorithm SHA256).Hash -ne '2823DB44E0B8ED9184F9ACB26FDDFB6E63875CE070DDF506E8B225CE0773EDE6') { throw 'Wrong Kodi installer' }
+      - name: Check real worker disabled, then enabled in a clean empty library
+        shell: pwsh
+        run: |
+          python prototypes/unified-addon-probe/run_windows.py --root "$env:RUNNER_TEMP/rar-kodi-real-worker" --installer kodi-rc2.exe --addon native-artifact/vfs.rar.turbo-windows-x64.zip --mode control --preindex-source preindex-source/service.rarturbo.preindex --report worker-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-preindex-report
+          path: worker-report
+          if-no-files-found: warn
+          retention-days: 7
