@@ -107,17 +107,37 @@ def archive_read(expect_index):
                 break
             actual.extend(chunk)
         require(actual == reference and not handle.readBytes(1), "RAR bytes/EOF differ")
-        require(handle.seek(100123, 0) == 100123, "RAR seek failed")
-        require(handle.readBytes(1234) == reference[100123:101357], "RAR seek bytes differ")
+        position = handle.seek(100123, 0)
+        seek_data = handle.readBytes(1234) if position == 100123 else b""
+        seek = {"position": position, "read_bytes": len(seek_data),
+                "exact": seek_data == reference[100123:101357],
+                "sha256": hashlib.sha256(seek_data).hexdigest()}
+        if expect_index:
+            require(position == 100123 and seek["exact"], "Turbo seek bytes differ")
     finally:
         handle.close()
+    # Test the original provider from a fresh handle as well as after EOF.
+    # An upstream discrepancy is evidence, not silently counted as success.
+    if not expect_index:
+        handle = xbmcvfs.File(root + "movie.bin")
+        try:
+            position = handle.seek(100123, 0)
+            fresh_data = handle.readBytes(1234) if position == 100123 else b""
+            fresh_seek = {"position": position, "read_bytes": len(fresh_data),
+                          "exact": fresh_data == reference[100123:101357],
+                          "sha256": hashlib.sha256(fresh_data).hexdigest()}
+        finally:
+            handle.close()
     indexes = list((Path(xbmcvfs.translatePath("special://profile/")) /
                     "addon_data" / TURBO / "rarturbo-index").glob("*.rti"))
     if expect_index:
         require(len(indexes) == 1, "expected exactly one native RTI")
         require(indexes[0].read_bytes().startswith(b"RTI1"), "invalid RTI header")
-    return {"read_bytes": len(actual), "seek_bytes": 1234,
-            "rti_sha256": [hashlib.sha256(p.read_bytes()).hexdigest() for p in indexes]}
+    report = {"read_bytes": len(actual), "seek_bytes": len(seek_data),
+              "rti_sha256": [hashlib.sha256(p.read_bytes()).hexdigest() for p in indexes]}
+    if not expect_index:
+        report.update({"seek_after_eof": seek, "seek_fresh": fresh_seek})
+    return report
 
 
 def setting(addon, key, value):
@@ -135,7 +155,19 @@ def run(config, report):
     phase = config["phase"]
     first, second = config["versions"]
     require(enabled(REPO) and not enabled("repository.xbmc.org"), "test repository isolation")
-    if phase == "install":
+    if phase == "stock-install":
+        require(details(TURBO) is None and details(LEGACY) is None, "not a clean stock baseline")
+        if details(STOCK) is None:
+            xbmc.executebuiltin("UpdateAddonRepos")
+            install(STOCK, config["stock_version"])
+        elif not enabled(STOCK):
+            set_enabled(STOCK, True)
+    elif phase == "stock-baseline":
+        require(details(TURBO) is None and details(LEGACY) is None and enabled(STOCK),
+                "not a clean stock baseline")
+        report.update(archive_read(False))
+        require(not report["rti_sha256"], "unexpected Turbo RTI in stock-only baseline")
+    elif phase == "install":
         require(details(TURBO) is None and details(LEGACY) is None, "preinstalled test target")
         report["stock_available"] = details(STOCK) is not None
         if enabled(STOCK):

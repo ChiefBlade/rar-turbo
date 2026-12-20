@@ -315,6 +315,9 @@ def run(root, installer, native_zip, preindex, report, gate):
                 root, installer, native_zip, preindex, web,
                 f"http://127.0.0.1:{server.server_port}", gate == "stock")
             stock_version = stock_manifest.get("version") if stock_manifest is not None else None
+            if gate == "stock":
+                phase(root, fixture, "stock-install", report, stock_version)
+                baseline = phase(root, fixture, "stock-baseline", report)
             phase(root, fixture, "install", report, stock_version)
             first_files = verify_install(root, first_zip)
             if gate == "core":
@@ -336,10 +339,15 @@ def run(root, installer, native_zip, preindex, report, gate):
                 phase(root, fixture, "stock-conflict", report)
                 stock = phase(root, fixture, "stock-only", report)
                 require(stock["rti_sha256"] == before["rti_sha256"], "stock rollback modified Turbo cache")
+                for key in ("read_bytes", "seek_after_eof", "seek_fresh"):
+                    require(stock[key] == baseline[key], "stock rollback differs from clean stock baseline: " + key)
                 if stock_zip is not None:
                     verify_install(root, stock_zip)
                 packages = (first_zip,) + ((stock_zip,) if stock_zip else ())
-                summary = {"stock_conflict_verified": True, "stock_rollback_verified": True}
+                summary = {"stock_conflict_verified": True, "stock_rollback_matches_clean_baseline": True,
+                           "stock_sequential_bytes": stock["read_bytes"],
+                           "stock_seek_after_eof_exact": stock["seek_after_eof"]["exact"],
+                           "stock_seek_fresh_exact": stock["seek_fresh"]["exact"]}
             for package_path in packages:
                 url = "/" + package_path.relative_to(web).as_posix()
                 require(any(method == "GET" and path == url and code == "200"
