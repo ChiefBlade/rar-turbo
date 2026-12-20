@@ -82,7 +82,7 @@ def run(root, native_zip, mode, report, preindex_source=None):
     maker = Path(__file__).resolve().parents[2] / "tests" / "make_legacy_fixture.py"
     subprocess.run([sys.executable, str(maker), str(fixture / "movie.bin"), str(fixture / "fixture.rar")], check=True)
     report.mkdir(parents=True, exist_ok=True)
-    for phase in ((1, 2, 3) if preindex_source is not None else (1, 2)):
+    for phase in ((1, 2, 3, 4) if preindex_source is not None else (1, 2)):
         if preindex_source is not None and phase == 2:
             # Offline edit of only the disposable profile after Kodi shut down.
             saved = ET.parse(addon_data / "settings.xml")
@@ -118,10 +118,14 @@ def run(root, native_zip, mode, report, preindex_source=None):
                 log_text = (root / "portable_data" / "kodi.log").read_text(encoding="utf-8", errors="replace")
                 if "RAR Turbo integrated preindex: service ready" not in log_text:
                     raise RuntimeError("The actual worker did not start")
-                if ("RAR Turbo preindex: attempted=0 " in log_text) != (phase == 2):
+                if ("RAR Turbo preindex: attempted=0 " in log_text) != (phase in (2, 4)):
                     raise RuntimeError("Real worker did not respect disabled/enabled state")
                 if ("RAR Turbo preindex: attempted=1 listed=1 " in log_text) != (phase == 3):
                     raise RuntimeError("Actual worker did not list the synthetic library archive")
+                if phase == 3 and "created=1 updated=0 existing=0 no_matching_record=0" not in log_text:
+                    raise RuntimeError("Preindex did not identify its newly created native RTI")
+                if phase == 4 and "endpoint_unchanged=1 endpoint_changed_or_unknown=0" not in log_text:
+                    raise RuntimeError("Preindex did not recognize the unchanged Windows archive")
                 if "RAR Turbo preindex: pass failed" in log_text:
                     raise RuntimeError("Real worker reported a failing pass")
         finally:

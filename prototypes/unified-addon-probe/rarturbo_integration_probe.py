@@ -20,7 +20,7 @@ def run():
         return
     config = json.loads(marker.read_text(encoding="utf-8"))
     if (config.get("schema") != 1 or config.get("mode") not in ("control", "hybrid")
-            or config.get("phase") not in ((1, 2, 3) if config.get("real_preindex") else (1, 2))):
+            or config.get("phase") not in ((1, 2, 3, 4) if config.get("real_preindex") else (1, 2))):
         return
     result = {"phase": config["phase"], "mode": config["mode"], "ok": False}
     try:
@@ -49,14 +49,15 @@ def run():
             # worker has initialized and, in phase 2, completed an empty pass.
             monitor = xbmc.Monitor()
             log = Path(xbmcvfs.translatePath("special://logpath/")) / "kodi.log"
-            expected_pass = "RAR Turbo preindex: attempted=0 " if phase == 2 else "RAR Turbo preindex: attempted=1 listed=1 "
+            expected_pass = "RAR Turbo preindex: attempted=0 " if phase in (2, 4) else "RAR Turbo preindex: attempted=1 listed=1 "
             for _ in range(60):
                 try:
                     output = log.read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     output = ""
                 if ("RAR Turbo integrated preindex: service ready" in output and
-                        (phase == 1 or expected_pass in output)):
+                        (phase == 1 or expected_pass in output) and
+                        (phase != 4 or "endpoint_unchanged=1 endpoint_changed_or_unknown=0" in output)):
                     break
                 if monitor.waitForAbort(1):
                     raise RuntimeError("Kodi aborted before worker initialized")
@@ -91,6 +92,10 @@ def run():
                 # Expose only counters, not the full log.
                 result["preindex_pass"] = next(line.split("RAR Turbo preindex: ", 1)[1]
                     for line in output.splitlines() if expected_pass in line)
+                if "created=1 updated=0 existing=0 no_matching_record=0" not in result["preindex_pass"]:
+                    raise RuntimeError("Worker did not recognize freshly generated RTI")
+            if phase == 4:
+                result["preindex_reused_unchanged"] = True
         # Read only a synthetic archive created by the harness. No media
         # database queries, network shares, server, or real library.
         root = "rar://" + quote(str(base / "fixture.rar"), safe="") + "/"

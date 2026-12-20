@@ -8,8 +8,12 @@ preserved a settings change on restart. The hybrid reported its own native
 addon ID. Neither run tested Kodi's ZIP/repository installer.
 
 This second experiment assembles a *new* directory from the native addon
-and the exact Preindex 0.2.3 source revision
-`28c5a3812710be5e065f54e7c67983e107112c90`. No source native binary,
+and the exact experimental Preindex 0.2.3 source revision
+`3a69ded3357c3d246cf0f9cb9b7b7b6766b0d18f`, based on
+`28c5a3812710be5e065f54e7c67983e107112c90`. The latter revision corrects
+only absolute Windows drive path identity (backslashes to forward slashes)
+after the synthetic library test revealed an actual cache observation miss.
+No general SMB/NFS/UNC or case normalization. No source native binary,
 provider ID, original settings, dependencies or metadata change, except
 addition of the secondary service extension and Python API requirement.
 The six existing Preindex Python modules are copied verbatim; a small entry
@@ -32,7 +36,9 @@ requires completion of its real JSON-RPC pass. Phase 3 seeds a single
 synthetic movie record into Kodi's own disposable SQLite database while
 Kodi is stopped, removes the sole test RTI, and requires the actual worker
 to generate a new RTI before the external test probe reads the archive.
-All phases still do the independent byte comparison.
+Phase 4 restarts with the existing RTI and requires the same archive
+to be recognized as unchanged without a new preindex listing. All phases
+still do the independent byte comparison.
 
 Next gates:
 - Verify actual ZIP/repository installation, enable and disable, upgrades,
