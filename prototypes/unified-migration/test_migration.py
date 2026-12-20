@@ -49,6 +49,14 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(values["native_other"].text, "9")
         self.assertEqual(self.l.read_bytes(), legacy)
 
+    def test_kodi22_profile_version4(self):
+        for p in (self.n, self.l):
+            p.write_bytes(p.read_bytes().replace(b'version="2"', b'version="4"'))
+        m.apply(self.native, self.legacy, self.backup, self.prepare())
+        self.assertEqual(m.parse(self.n.read_bytes())[0].get("version"), "4")
+        m.rollback(self.native, self.backup)
+        self.assertEqual(m.parse(self.n.read_bytes())[0].get("version"), "4")
+
     def test_stale_plan_conflict(self):
         approved = self.prepare()
         self.l.write_bytes(self.l.read_bytes().replace(b"20", b"25"))

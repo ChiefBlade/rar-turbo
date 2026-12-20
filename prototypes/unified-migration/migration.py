@@ -40,7 +40,7 @@ def parse(data):
     require(b"<!DOCTYPE" not in data.upper() and b"<!ENTITY" not in data.upper(),
             "unsupported XML declaration")
     root = ET.fromstring(data, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
-    require(root.tag == "settings" and root.get("version") == "2", "unsupported profile settings format")
+    require(root.tag == "settings" and root.get("version") in {"2", "4"}, "unsupported profile settings format")
     entries = {}
     for item in root.findall("setting"):
         key = item.get("id")
