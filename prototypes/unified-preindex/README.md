@@ -35,7 +35,12 @@ with worker disabled; phase 2 enables full mode in an empty library and
 requires completion of its real JSON-RPC pass. Phase 3 seeds a single
 synthetic movie record into Kodi's own disposable SQLite database while
 Kodi is stopped, removes the sole test RTI, and requires the actual worker
-to generate a new RTI before the external test probe reads the archive.
+to find a valid RTI before the external test probe reads the archive.
+Kodi itself may generate it during startup; in that case the worker must
+recognize it rather than unnecessarily reindex. The diagnostic run
+50601268661 demonstrated this after the Windows fix (1/1 indexed,
+endpoint_unchanged=1, zero attempts); the initial too-strict test expected
+exactly one worker-created index and timed out despite correct reuse.
 Phase 4 restarts with the existing RTI and requires the same archive
 to be recognized as unchanged without a new preindex listing. All phases
 still do the independent byte comparison.

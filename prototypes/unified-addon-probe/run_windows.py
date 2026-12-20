@@ -118,14 +118,25 @@ def run(root, native_zip, mode, report, preindex_source=None):
                 log_text = (root / "portable_data" / "kodi.log").read_text(encoding="utf-8", errors="replace")
                 if "RAR Turbo integrated preindex: service ready" not in log_text:
                     raise RuntimeError("The actual worker did not start")
-                if ("RAR Turbo preindex: attempted=0 " in log_text) != (phase in (2, 4)):
+                passes = [line for line in log_text.splitlines() if "RAR Turbo preindex: attempted=" in line]
+                if bool(passes) != (phase != 1):
                     raise RuntimeError("Real worker did not respect disabled/enabled state")
-                if ("RAR Turbo preindex: attempted=1 listed=1 " in log_text) != (phase == 3):
-                    raise RuntimeError("Actual worker did not list the synthetic library archive")
-                if phase == 3 and "created=1 updated=0 existing=0 no_matching_record=0" not in log_text:
-                    raise RuntimeError("Preindex did not identify its newly created native RTI")
-                if phase == 4 and "endpoint_unchanged=1 endpoint_changed_or_unknown=0" not in log_text:
-                    raise RuntimeError("Preindex did not recognize the unchanged Windows archive")
+                if phase == 2 and "RAR Turbo preindex: attempted=0 " not in log_text:
+                    raise RuntimeError("Empty library pass unexpected")
+                if phase in (3, 4):
+                    # Kodi itself may generate the index during media-info/
+                    # thumbnail startup before the preindex service starts.
+                    # Either fresh generation or safe unchanged reuse is valid.
+                    if "Library records (not live validation): 1/1. Pending: 0. Deferred: 0. Unknown: 0." not in log_text:
+                        raise RuntimeError("Worker did not recognize indexed library archive")
+                    if not all("no_matching_record=0" in line and "unconfirmed=0" in line for line in passes):
+                        raise RuntimeError("Worker failed native index identity")
+                    reused = "endpoint_unchanged=1 endpoint_changed_or_unknown=0" in log_text
+                    created = "attempted=1 listed=1 empty_or_failed=0 created=1" in log_text
+                    if not reused and not (phase == 3 and created):
+                        raise RuntimeError("Worker did not create or safely reuse native RTI")
+                    if phase == 4 and not all("attempted=0 " in line for line in passes):
+                        raise RuntimeError("Unnecessary reindex on unchanged restart")
                 if "RAR Turbo preindex: pass failed" in log_text:
                     raise RuntimeError("Real worker reported a failing pass")
         finally:

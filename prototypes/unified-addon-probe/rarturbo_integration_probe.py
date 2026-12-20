@@ -49,7 +49,7 @@ def run():
             # worker has initialized and, in phase 2, completed an empty pass.
             monitor = xbmc.Monitor()
             log = Path(xbmcvfs.translatePath("special://logpath/")) / "kodi.log"
-            expected_pass = "RAR Turbo preindex: attempted=0 " if phase in (2, 4) else "RAR Turbo preindex: attempted=1 listed=1 "
+            expected_pass = "RAR Turbo preindex: attempted="
             for _ in range(60):
                 try:
                     output = log.read_text(encoding="utf-8", errors="replace")
@@ -57,6 +57,7 @@ def run():
                     output = ""
                 if ("RAR Turbo integrated preindex: service ready" in output and
                         (phase == 1 or expected_pass in output) and
+                        (phase not in (3, 4) or "Library records (not live validation): 1/1. Pending: 0. Deferred: 0. Unknown: 0." in output) and
                         (phase != 4 or "endpoint_unchanged=1 endpoint_changed_or_unknown=0" in output)):
                     break
                 if monitor.waitForAbort(1):
@@ -68,9 +69,9 @@ def run():
             if phase == 3:
                 profile = Path(xbmcvfs.translatePath(native.getAddonInfo("profile")))
                 # No listing by this probe has occurred yet in this phase.
-                result["preindex_created_rti"] = len(list((profile / "rarturbo-index").glob("*.rti")))
-                if result["preindex_created_rti"] != 1:
-                    raise RuntimeError("Actual worker did not create an RTI before playback")
+                result["preindex_rti_before_read"] = len(list((profile / "rarturbo-index").glob("*.rti")))
+                if result["preindex_rti_before_read"] != 1:
+                    raise RuntimeError("No RTI before external archive read")
                 # This disposable database contains a single synthetic path.
                 rpc = json.loads(xbmc.executeJSONRPC(json.dumps({"jsonrpc":"2.0", "id":1,
                     "method":"VideoLibrary.GetMovies", "params":{"properties":["file"]}})))
@@ -84,7 +85,6 @@ def run():
                     return str(h) + ".rti"
                 candidates = {"decoded":archive, "slashes":archive.replace(chr(92), "/"),
                               "fixture":str(base / "fixture.rar"), "fixture_slashes":(base / "fixture.rar").as_posix()}
-                result["synthetic_library_url"] = movie
                 result["native_identity_matches"] = [name for name, value in candidates.items() if key(value)==native_record.name]
                 data = native_record.read_bytes()
                 size = int.from_bytes(data[4:12], "little")
@@ -92,8 +92,8 @@ def run():
                 # Expose only counters, not the full log.
                 result["preindex_pass"] = next(line.split("RAR Turbo preindex: ", 1)[1]
                     for line in output.splitlines() if expected_pass in line)
-                if "created=1 updated=0 existing=0 no_matching_record=0" not in result["preindex_pass"]:
-                    raise RuntimeError("Worker did not recognize freshly generated RTI")
+                if "no_matching_record=0" not in result["preindex_pass"]:
+                    raise RuntimeError("Worker did not recognize native RTI")
             if phase == 4:
                 result["preindex_reused_unchanged"] = True
         # Read only a synthetic archive created by the harness. No media
