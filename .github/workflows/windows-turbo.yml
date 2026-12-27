@@ -43,6 +43,27 @@ jobs:
           ref: 3a69ded3357c3d246cf0f9cb9b7b7b6766b0d18f
           path: preindex-src
           persist-credentials: false
+      - name: Export and verify exact pinned worker blobs
+        shell: pwsh
+        run: |
+          @'
+          import subprocess
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "hybrid-assembly/prototypes/unified-preindex")
+          from package_test import PREINDEX, verify_source
+          ref = "3a69ded3357c3d246cf0f9cb9b7b7b6766b0d18f"
+          if subprocess.check_output(["git", "-C", "preindex-src", "rev-parse", "HEAD"], text=True).strip() != ref:
+              raise RuntimeError("Unexpected preindex checkout")
+          target = Path("preindex-pinned")
+          for rel in PREINDEX:
+              dest = target / rel
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              dest.write_bytes(subprocess.check_output(["git", "-C", "preindex-src", "cat-file", "blob", f"{ref}:service.rarturbo.preindex/{rel}"]))
+          verify_source(target)
+          print("Pinned worker source verified byte-for-byte")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Apply pinned Turbo integration
         shell: pwsh
         run: |
@@ -78,7 +99,7 @@ jobs:
           New-Item -ItemType Directory -Force output | Out-Null
           python scripts/package-turbo.py $addon output/vfs.rar.turbo-windows-x64.zip windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/package-legacy-size-hybrid.py output/vfs.rar.turbo-windows-x64.zip hybrid-assembly/prototypes/unified-preindex preindex-src/service.rarturbo.preindex output/vfs.rar.turbo-22.0.5.12-hybrid-windows-x64.zip
+          python scripts/package-legacy-size-hybrid.py output/vfs.rar.turbo-windows-x64.zip hybrid-assembly/prototypes/unified-preindex preindex-pinned output/vfs.rar.turbo-22.0.5.12-hybrid-windows-x64.zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item scripts/package-legacy-size-hybrid.py output/
           Copy-Item scripts/package-turbo.py output/
