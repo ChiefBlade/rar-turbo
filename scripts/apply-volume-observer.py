@@ -48,7 +48,9 @@ replace("lib/UnrarXLib/dll.cpp", """    FileHeader *hd=&Data->Arc.FileHead;
           eligible ? arc.NextBlockPos - hd->PackSize : -1,
           hd->PackSize, arc.FileLength(), hd->UnpSize,
           hd->SplitBefore, hd->SplitAfter, identified,
-          identified ? static_cast<int64_t>(status.GetModificationTime()) : 0});
+          identified ? static_cast<int64_t>(status.GetModificationTime()) : 0,
+          arc.Format == RARFMT15 && hd->HostOS == HOST_WIN32 &&
+          hd->UnpVer == 29 && hd->Method == 0});
     }
     if (Data->OpenMode==RAR_OM_LIST && hd->SplitBefore)""")
 

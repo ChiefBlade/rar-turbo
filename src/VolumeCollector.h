@@ -16,6 +16,8 @@ struct Observation
   bool splitAfter;
   bool eligible;
   int64_t modified = 0;
+  // Set only by the native observer for RAR 1.5-4.x Win32 v29 Stored headers.
+  bool legacyStoredSize = false;
 };
 
 // One instance per successful archive listing. Deliberately rejects archives
@@ -29,8 +31,7 @@ public:
       return;
     if (!o.eligible || o.member.empty() ||
         (m_seen && o.member != m_member) ||
-        (!m_seen && o.splitBefore) || o.unpacked <= 0 ||
-        (m_seen && o.unpacked != m_expected))
+        (!m_seen && o.splitBefore) || o.unpacked <= 0)
     {
       m_failed = true;
       return;
@@ -39,7 +40,33 @@ public:
     {
       m_member = o.member;
       m_expected = o.unpacked;
+      m_legacyChain = o.legacyStoredSize;
       m_seen = true;
+    }
+    else
+    {
+      // Some old Win32 RAR sets put a larger placeholder in *interior*
+      // split headers. The first and last size must still match exactly,
+      // as must the successful listing and total of physical extents.
+      m_legacyChain = m_legacyChain && o.legacyStoredSize;
+      if ((m_usedPlaceholder && !m_legacyChain) ||
+          (o.unpacked != m_expected &&
+           (!m_legacyChain || !o.splitBefore || !o.splitAfter ||
+            o.unpacked <= m_expected)))
+      {
+        m_failed = true;
+        return;
+      }
+      if (o.splitBefore && o.splitAfter)
+      {
+        if (m_middleSize != 0 && m_middleSize != o.unpacked)
+        {
+          m_failed = true;
+          return;
+        }
+        m_middleSize = o.unpacked;
+        m_usedPlaceholder = o.unpacked != m_expected;
+      }
     }
     if (!m_index.Append(o.volume, o.physical, o.packed, o.volumeSize,
                         o.splitBefore, o.splitAfter, o.modified))
@@ -59,6 +86,9 @@ private:
   VolumeIndex m_index;
   std::string m_member;
   int64_t m_expected = 0;
+  int64_t m_middleSize = 0;
+  bool m_legacyChain = false;
+  bool m_usedPlaceholder = false;
   bool m_seen = false;
   bool m_failed = false;
 };
