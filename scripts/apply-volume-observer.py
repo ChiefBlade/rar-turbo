@@ -12,7 +12,7 @@ def replace(path, old, new):
     if s.count(old) != 1:
         raise RuntimeError(f"Unexpected source: {path}")
     p.write_text(s.replace(old, new))
-for name in ("VolumeIndex.h", "VolumeCollector.h", "IndexedReader.h", "KodiVolumeBackend.h", "IndexCodec.h", "SharedIndex.h"):
+for name in ("VolumeIndex.h", "VolumeCollector.h", "IndexedReader.h", "KodiVolumeBackend.h", "IndexCodec.h", "SharedIndex.h", "ArchiveCodec.h"):
     shutil.copyfile(project / "src" / name, root / "src" / name)
 replace("lib/UnrarXLib/dll.cpp", '#include "rar.hpp"', '#include "rar.hpp"\n#include "../../src/VolumeCollector.h"\n#include <kodi/Filesystem.h>')
 replace("lib/UnrarXLib/dll.cpp", "  int HeaderSize;", """  int HeaderSize;
@@ -31,7 +31,7 @@ replace("lib/UnrarXLib/dll.cpp", """    FileHeader *hd=&Data->Arc.FileHead;
       char volume[NM] = {};
       char member[NM*6] = {};
       WideToChar(arc.FileName, volume, ASIZE(volume));
-      WideToChar(hd->FileName, member, ASIZE(member));
+      WideToUtf(hd->FileName, member, ASIZE(member));
       std::string memberName(member);
       std::replace(memberName.begin(), memberName.end(), char(92), char(47));
       const bool macStored20 = arc.Format == RARFMT15 && hd->HostOS == HOST_MACOS &&
@@ -44,7 +44,8 @@ replace("lib/UnrarXLib/dll.cpp", """    FileHeader *hd=&Data->Arc.FileHead;
           hd->RedirType == FSREDIR_NONE &&
           hd->PackSize > 0 && arc.NextBlockPos >= hd->PackSize;
       kodi::vfs::FileStatus status;
-      const bool identified = eligible && kodi::vfs::StatFile(volume, status) &&
+      const bool identified = eligible && WideToUtfSize(hd->FileName)<=ASIZE(member) &&
+          kodi::vfs::StatFile(volume, status) &&
           status.GetSize() == static_cast<uint64_t>(arc.FileLength()) &&
           status.GetModificationTime() > 0;
       Data->TurboCollector->Observe({volume, memberName,
@@ -118,7 +119,7 @@ replace("src/RarManager.cpp", "void CRarManager::ClearCache(bool force)", """std
   auto it = m_turboCollectors.find(archive);
   if (it == m_turboCollectors.end())
     return nullptr;
-  auto index = it->second.Finish(true, member, size);
+  auto index = it->second.FinishMember(true, member, size);
   if (!index)
     return nullptr;
   rarturbo::KodiVolumeBackend backend;
@@ -188,7 +189,7 @@ replace("src/RarManager.cpp", "void CRarManager::ClearCache(bool force)", """boo
   auto it = m_turboCollectors.find(archive);
   if (it == m_turboCollectors.end())
     return false;
-  auto index = it->second.Finish(true, member, size);
+  auto index = it->second.FinishMember(true, member, size);
   if (!index)
     return false;
   return rarturbo::KodiVolumeBackend::Matches(index->Extents().front()) &&
@@ -213,7 +214,7 @@ replace("src/RarFile.cpp", """  kodiLog(ADDON_LOG_DEBUG, "RAR Turbo: Stat begin"
   RARContext* ctx = static_cast<RARContext*>(Open(url));""")
 # Persist only simple single-member stored archives. Keep credentials out of
 # the record: all volume names are relative to the currently requested parent.
-replace("src/RarControl.cpp", '#include "Helpers.h"', '#include "Helpers.h"\n#include "IndexCodec.h"\n#include "SharedIndex.h"\n#include <set>\n#include <mutex>')
+replace("src/RarControl.cpp", '#include "Helpers.h"', '#include "Helpers.h"\n#include "IndexCodec.h"\n#include "SharedIndex.h"\n#include "ArchiveCodec.h"\n#include <iterator>\n#include <set>\n#include <mutex>')
 replace("src/RarControl.cpp", "bool CRARControl::ArchiveList(std::vector<RARHeaderDataEx>& list)\n{", """namespace
 {
 std::string TurboCachePath(const std::string& archive)
@@ -224,13 +225,6 @@ std::string TurboCachePath(const std::string& archive)
   if (dir.empty() || (!kodi::vfs::DirectoryExists(dir) && !kodi::vfs::CreateDirectory(dir)))
     return {};
   return dir+"/"+std::to_string(hash)+".rti";
-}
-bool SimpleName(const std::string& name)
-{
-  return !name.empty() && name!="." && name!=".." &&
-      std::all_of(name.begin(),name.end(),[](unsigned char c) {
-        return c>=32 && c<127 && c!='/' && c!=92 && c!=':' && c!='?' && c!='#' && c!='%' && c!='@';
-      });
 }
 std::string Parent(const std::string& path)
 {
@@ -268,36 +262,71 @@ void WriteLocalIndex(const std::string& path,const std::string& data)
   else
     kodi::vfs::DeleteFile(temporary);
 }
+bool MakeTurboHeader(const std::string& member, int64_t size, RARHeaderDataEx& header)
+{
+  if (!rarturbo::SafeUTF8Name(member) || size<=0 ||
+      member.size()>=ASIZE(header.FileName) || member.size()>=ASIZE(header.FileNameW))
+    return false;
+  if (!UtfToWide(member.c_str(),header.FileNameW,ASIZE(header.FileNameW))) return false;
+  std::vector<char> roundtrip(member.size()+1);
+  WideToUtf(header.FileNameW,roundtrip.data(),roundtrip.size());
+  if (member!=roundtrip.data()) return false;
+  std::copy(member.begin(),member.end(),header.FileName);
+  const auto n=static_cast<uint64_t>(size);
+  header.UnpSize=static_cast<unsigned int>(n);
+  header.UnpSizeHigh=static_cast<unsigned int>(n>>32);
+  header.Method=0x30;
+  return true;
+}
 bool RestoreListing(const std::string& archive, const std::string& data,
                     std::vector<RARHeaderDataEx>& list, rarturbo::VolumeCollector& collector)
 {
   const auto parent=Parent(archive);
-  auto record=rarturbo::IndexCodec::Decode(data,archive.substr(parent.size()));
-  if (!record || !SimpleName(record->member)) return false;
-  RARHeaderDataEx header{};
-  if (record->member.size()>=ASIZE(header.FileName) || record->member.size()>=ASIZE(header.FileNameW))
-    return false;
-  rarturbo::VolumeCollector candidate;
-  const auto& extents=record->index.Extents();
-  for(size_t i=0;i<extents.size();++i)
+  const auto base=archive.substr(parent.size());
+  std::vector<rarturbo::MemberIndex> members;
+  const bool multi=data.compare(0,4,"RTI2")==0;
+  if (multi)
   {
-    const auto& e=extents[i];
-    if (!SimpleName(e.volume)) return false;
-    auto full=e;
-    full.volume=parent+e.volume;
-    // Listing needs only endpoint metadata; OpenTurbo checks every extent.
-    if ((i==0 || i+1==extents.size()) && !rarturbo::KodiVolumeBackend::Matches(full)) return false;
-    candidate.Observe({full.volume,record->member,e.physical,e.length,e.volumeSize,
-                       record->index.Size(),i!=0,i+1<extents.size(),true,e.modified});
+    auto record=rarturbo::ArchiveCodec::Decode(data,base);
+    if (!record) return false;
+    members=std::move(record->members);
   }
-  if (!candidate.Finish(true,record->member,record->index.Size())) return false;
-  std::copy(record->member.begin(),record->member.end(),header.FileName);
-  std::copy(record->member.begin(),record->member.end(),header.FileNameW);
-  const auto size=static_cast<uint64_t>(record->index.Size());
-  header.UnpSize=static_cast<unsigned int>(size);
-  header.UnpSizeHigh=static_cast<unsigned int>(size>>32);
-  header.Method=0x30;
-  list.push_back(header);
+  else
+  {
+    auto record=rarturbo::IndexCodec::Decode(data,base);
+    if (!record) return false;
+    members.push_back({record->member,std::move(record->index)});
+  }
+  rarturbo::VolumeCollector candidate;
+  std::vector<RARHeaderDataEx> restored;
+  std::set<std::string> checked;
+  for (const auto& m:members)
+  {
+    RARHeaderDataEx header{};
+    if (!MakeTurboHeader(m.name,m.index.Size(),header)) return false;
+    const auto& extents=m.index.Extents();
+    for(size_t i=0;i<extents.size();++i)
+    {
+      const auto& e=extents[i];
+      if (!rarturbo::SafeUTF8Name(e.volume,true)) return false;
+      auto full=e;
+      full.volume=parent+e.volume;
+      // RTI2 preserves multiple members, so validate all unique volumes
+      // before restoring any cached directory entry. RTI1 retains endpoint
+      // validation and OpenTurbo still checks every extent.
+      if ((multi || i==0 || i+1==extents.size()) &&
+          checked.insert(full.volume).second && !rarturbo::KodiVolumeBackend::Matches(full)) return false;
+      candidate.Observe({full.volume,m.name,e.physical,e.length,e.volumeSize,
+                         m.index.Size(),i!=0,i+1<extents.size(),true,e.modified});
+    }
+    restored.push_back(header);
+  }
+  const auto complete=candidate.Members(true);
+  if (complete.size()!=members.size()) return false;
+  candidate.AuthorizeCompleteListing();
+  for (const auto& m:members)
+    if (!candidate.FinishMember(true,m.name,m.index.Size())) return false;
+  list=std::move(restored);
   collector=std::move(candidate);
   return true;
 }
@@ -338,29 +367,50 @@ bool LoadTurboListing(const std::string& archive, std::vector<RARHeaderDataEx>& 
   return true;
 }
 void SaveTurboListing(const std::string& archive,const std::vector<RARHeaderDataEx>& list,
-                      const rarturbo::VolumeCollector& collector)
+                      rarturbo::VolumeCollector& collector)
 {
-  if (list.size()!=1) return;
-  const auto& h=list.front();
-  if (h.Method!=0x30 || h.Flags & RHDF_DIRECTORY) return;
-  char member[MAX_PATH_LENGTH]={};
-  WideToUtf(h.FileNameW,member,sizeof(member));
-  if (!SimpleName(member)) return;
-  const auto size=static_cast<int64_t>((uint64_t(h.UnpSizeHigh)<<32)|h.UnpSize);
-  const auto index=collector.Finish(true,member,size);
-  if (!index) return;
+  auto members=collector.Members(true);
+  if (members.empty() || members.size()!=list.size()) return;
   const auto parent=Parent(archive);
-  rarturbo::IndexRecord record{archive.substr(parent.size()),member,{}};
-  const auto& extents=index->Extents();
-  for(size_t i=0;i<extents.size();++i)
+  rarturbo::ArchiveRecord record{archive.substr(parent.size()),{}};
+  for (size_t j=0;j<members.size();++j)
   {
-    const auto& e=extents[i];
-    if (Parent(e.volume)!=parent) return;
-    const auto name=e.volume.substr(parent.size());
-    if (!SimpleName(name) || !record.index.Append(name,e.physical,e.length,e.volumeSize,
-                      i!=0,i+1<extents.size(),e.modified)) return;
+    const auto& h=list[j];
+    const auto& m=members[j];
+    if (h.Method!=0x30 || h.Flags & (RHDF_DIRECTORY|RHDF_ENCRYPTED|RHDF_SOLID) ||
+        h.RedirType!=FSREDIR_NONE || h.FileAttr & (h.HostOS==3 ? 0x0040000 : 16)) return;
+    if (std::find(std::begin(h.FileNameW),std::end(h.FileNameW),wchar_t(0))==std::end(h.FileNameW))
+      return;
+    char member[MAX_PATH_LENGTH]={};
+    if (WideToUtfSize(h.FileNameW)>sizeof(member)) return;
+    WideToUtf(h.FileNameW,member,sizeof(member));
+    const auto size=static_cast<int64_t>((uint64_t(h.UnpSizeHigh)<<32)|h.UnpSize);
+    if (m.name!=member || m.index.Size()!=size || !rarturbo::SafeUTF8Name(m.name)) return;
+    RARHeaderDataEx roundtrip{};
+    if (!MakeTurboHeader(m.name,size,roundtrip)) return;
+    rarturbo::MemberIndex relative{m.name,rarturbo::VolumeIndex(true)};
+    const auto& extents=m.index.Extents();
+    for(size_t i=0;i<extents.size();++i)
+    {
+      const auto& e=extents[i];
+      if (Parent(e.volume)!=parent) return;
+      const auto name=e.volume.substr(parent.size());
+      if (!rarturbo::SafeUTF8Name(name,true) || !relative.index.Append(name,e.physical,e.length,e.volumeSize,
+                        i!=0,i+1<extents.size(),e.modified)) return;
+    }
+    record.members.push_back(std::move(relative));
   }
-  auto data=rarturbo::IndexCodec::Encode(record);
+  std::string data;
+  if (record.members.size()==1)
+  {
+    const auto& m=record.members.front();
+    data=rarturbo::IndexCodec::Encode({record.archive,m.name,m.index});
+  }
+  else
+  {
+    data=rarturbo::ArchiveCodec::Encode(record);
+    if (!data.empty()) collector.AuthorizeCompleteListing();
+  }
   const auto path=TurboCachePath(archive);
   if (data.empty() || path.empty()) return;
   WriteLocalIndex(path,data);

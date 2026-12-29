@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 import hashlib
+import shutil
 
 native_zip, assembly, preindex, output = (Path(p).resolve() for p in sys.argv[1:])
 sys.path.insert(0, str(assembly))
@@ -26,8 +27,19 @@ with tempfile.TemporaryDirectory() as temp:
     assemble(native, preindex, hybrid)
     mp = hybrid / "addon.xml"
     tree = ET.parse(mp)
-    tree.getroot().set("version", "22.0.5.16")
+    tree.getroot().set("version", "22.0.5.17")
     tree.write(mp, encoding="utf-8", xml_declaration=True)
-    verify_merged(native, hybrid, preindex, "22.0.5.16")
+    verify_merged(native, hybrid, preindex, "22.0.5.17")
+    # Start from the exact pinned worker, then apply only the RTI2-aware
+    # readers. Publisher, retry scheduling and service entry stay unchanged.
+    overlay=Path(__file__).resolve().parents[1]/"worker"
+    for name in ("cacheprobe.py","incremental.py","record2.py"):
+        src=overlay/name
+        compile(src.read_bytes(),str(src),"exec")
+        shutil.copyfile(src,hybrid/"rarturbo_preindex"/name)
     treezip(hybrid, output, "vfs.rar.turbo/")
+    with zipfile.ZipFile(output) as z:
+        assert z.testzip() is None
+        for name in ("cacheprobe.py","incremental.py","record2.py"):
+            assert z.read("vfs.rar.turbo/rarturbo_preindex/"+name)==(overlay/name).read_bytes()
 print("Windows hybrid:", output.name, hashlib.sha256(output.read_bytes()).hexdigest())

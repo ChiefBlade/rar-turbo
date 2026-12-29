@@ -21,3 +21,6 @@ jobs:
           /tmp/indexed-reader
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/legacy_size_collector.cpp -o /tmp/legacy-size-collector
           /tmp/legacy-size-collector
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -g tests/archive_codec.cpp -o /tmp/archive-codec
+          /tmp/archive-codec /tmp/record2.rti
+          python3 tests/test_record2.py /tmp/record2.rti

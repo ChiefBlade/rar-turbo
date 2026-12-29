@@ -85,6 +85,9 @@ jobs:
           python3 -c 'from pathlib import Path; p=Path("damaged/legacy.r00"); b=bytearray(p.read_bytes()); b[7]^=255; p.write_bytes(b)'
           printf 'second member' > extra.txt
           rar a -m0 -v64k -ep multi.rar movie.bin extra.txt
+          mkdir unicode
+          cp movie.bin "unicode/Göta.bin"
+          (cd unicode && rar a -m0 -v64k -ep stored.rar Göta.bin)
           cd "$GITHUB_WORKSPACE"
           lib=$(find vfs.rar/build -name libunrarxlib.a -print -quit)
           test -n "$lib"
@@ -124,8 +127,14 @@ jobs:
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/compressible/movie.bin reject
           /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/compressible/movie.bin extract
           first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'multi.part*.rar' | sort | head -1)
-          /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback
-          /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback-probe | tee /tmp/patched-probe.log
+          /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin multi
+          RAR_TURBO_DISABLED=1 /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback
+          RAR_TURBO_DISABLED=1 /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback-probe | tee /tmp/patched-probe.log
+          first=$(find /tmp/rar-fixtures/unicode -name 'stored.part*.rar' | sort | head -1)
+          RAR_TEST_MEMBER="Göta.bin" /tmp/vfs-lifecycle "$first" "/tmp/rar-fixtures/unicode/Göta.bin" accept
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -g tests/archive_codec.cpp -o /tmp/archive-codec
+          /tmp/archive-codec /tmp/record2.rti
+          python3 tests/test_record2.py /tmp/record2.rti
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/volume_index.cpp -o /tmp/volume-index
           /tmp/volume-index
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer -g tests/indexed_reader.cpp -o /tmp/indexed-reader

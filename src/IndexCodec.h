@@ -20,7 +20,7 @@ public:
   static constexpr size_t MaxBytes=4*1024*1024, MaxVolumes=4096, MaxString=8192;
   static std::string Encode(const IndexRecord& r)
   {
-    if (!r.index.Ready(r.index.Size()) || r.index.Extents().size()>MaxVolumes ||
+    if (!r.index.Ready(r.index.Size()) || r.index.Extents().size()<2 || r.index.Extents().size()>MaxVolumes ||
         !ValidString(r.archive) || !ValidString(r.member) ||
         r.index.Extents().front().volume!=r.archive)
       return {};

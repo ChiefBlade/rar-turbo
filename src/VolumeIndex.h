@@ -21,6 +21,7 @@ struct Extent
 class VolumeIndex
 {
 public:
+  VolumeIndex(bool allowSingle = false) : m_allowSingle(allowSingle) {}
   bool Append(const std::string& volume, int64_t physical, int64_t length,
               int64_t volumeSize, bool splitBefore, bool splitAfter, int64_t modified = 0)
   {
@@ -42,7 +43,7 @@ public:
 
   bool Ready(int64_t expectedSize) const
   {
-    return !m_failed && m_complete && m_extents.size() > 1 &&
+    return !m_failed && m_complete && (m_extents.size() > 1 || (m_allowSingle && m_extents.size() == 1)) &&
            expectedSize == m_size;
   }
 
@@ -72,6 +73,7 @@ private:
   std::vector<Extent> m_extents;
   int64_t m_size = 0;
   bool m_complete = false;
+  bool m_allowSingle = false;
   bool m_failed = false;
 };
 }

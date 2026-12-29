@@ -84,7 +84,7 @@ static int run(int argc,char** argv)
   instance.vfs=&vfs;
   CRARFile addon{kodi::addon::IInstanceInfo(&instance)};
   VFSURL url{};
-  url.url=argv[1];url.hostname=argv[1];url.filename="movie.bin";
+  url.url=argv[1];url.hostname=argv[1];url.filename=std::getenv("RAR_TEST_MEMBER") ? std::getenv("RAR_TEST_MEMBER") : "movie.bin";
   url.domain=url.options=url.username=url.password=url.sharename="";
   url.protocol="rar";url.redacted=argv[1];
   auto h=api.open(&vfs,&url);
@@ -117,6 +117,57 @@ static int run(int argc,char** argv)
     addon.DisconnectAll();
     return 0;
   }
+#if __has_include("ArchiveCodec.h")
+  if(std::string(argv[3])=="multi")
+  {
+    assert(api.read(&vfs,h,out.data(),out.size())==int64_t(out.size()) && out==expected);
+    assert(api.close(&vfs,h));
+    addon.DisconnectAll();
+    const auto warmOpens=opens.load();
+    h=api.open(&vfs,&url);
+    assert(h && opens-warmOpens==1);
+    assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));
+    assert(api.read(&vfs,h,out.data(),1)==1 && out[0]==expected.back());
+    assert(api.close(&vfs,h));
+    // All members, including the sidecar, must remain visible after cache restore.
+    url.filename="extra.txt";
+    auto side=api.open(&vfs,&url);
+    assert(side);
+    const std::string text="second member";
+    std::vector<uint8_t> sideBytes(text.size());
+    assert(api.get_length(&vfs,side)==int64_t(text.size()));
+    assert(api.read(&vfs,side,sideBytes.data(),sideBytes.size())==int64_t(sideBytes.size()));
+    assert(std::equal(sideBytes.begin(),sideBytes.end(),text.begin()));
+    assert(api.close(&vfs,side));
+    // Verify the exact on-disk magic and portable import.
+    uint64_t hash=14695981039346656037ULL;
+    for(unsigned char c:std::string(argv[1])) {hash^=c;hash*=1099511628211ULL;}
+    const auto cache=std::filesystem::path("/tmp/rar-fixtures/rarturbo-index")/
+        (std::to_string(hash)+".rti");
+    std::ifstream src(cache,std::ios::binary);
+    std::string record((std::istreambuf_iterator<char>(src)),{});
+    assert(record.compare(0,4,"RTI2")==0);
+    src.close();
+    addon.DisconnectAll();
+    const auto id=rarturbo::SharedIndex::Identity(argv[1],"/tmp/rar-fixtures/");
+    assert(!id.empty());
+    const auto share=std::filesystem::path("/tmp/rar-fixtures/shared");
+    std::filesystem::create_directories(share);
+    const auto remote=share/rarturbo::SharedIndex::Name(id);
+    {std::ofstream dst(remote,std::ios::binary);dst<<"RTS1\n"<<id<<"\n"<<record;assert(dst.good());}
+    std::filesystem::remove(cache);
+    sharing=true;
+    url.filename="movie.bin";
+    h=api.open(&vfs,&url);
+    assert(h && sharedHits==1);
+    assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));
+    assert(api.read(&vfs,h,out.data(),1)==1 && out[0]==expected.back());
+    assert(api.close(&vfs,h));
+    addon.DisconnectAll();
+    std::cout<<"RTI2 preserved all members, cached read and shared import passed\n";
+    return 0;
+  }
+#endif
   if(!fallback)
   {
     assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));
