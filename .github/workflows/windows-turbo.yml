@@ -99,7 +99,7 @@ jobs:
           New-Item -ItemType Directory -Force output | Out-Null
           python scripts/package-turbo.py $addon output/vfs.rar.turbo-windows-x64.zip windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/package-legacy-size-hybrid.py output/vfs.rar.turbo-windows-x64.zip hybrid-assembly/prototypes/unified-preindex preindex-pinned output/vfs.rar.turbo-22.0.5.12-hybrid-windows-x64.zip
+          python scripts/package-legacy-size-hybrid.py output/vfs.rar.turbo-windows-x64.zip hybrid-assembly/prototypes/unified-preindex preindex-pinned output/vfs.rar.turbo-22.0.5.14-hybrid-windows-x64.zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item scripts/package-legacy-size-hybrid.py output/
           Copy-Item scripts/package-turbo.py output/
@@ -111,7 +111,7 @@ jobs:
           Copy-Item vfs.rar/lib/UnrarXLib/license.txt output/UnRAR-license.txt
           git rev-parse HEAD | Out-File output/TURBO-REVISION.txt
           Get-FileHash output/vfs.rar.turbo-windows-x64.zip -Algorithm SHA256 | Format-List | Out-File output/SHA256.txt
-          Get-FileHash output/vfs.rar.turbo-22.0.5.12-hybrid-windows-x64.zip -Algorithm SHA256 | Format-List | Out-File output/HYBRID-SHA256.txt
+          Get-FileHash output/vfs.rar.turbo-22.0.5.14-hybrid-windows-x64.zip -Algorithm SHA256 | Format-List | Out-File output/HYBRID-SHA256.txt
           Get-Content "$addon/addon.xml"
       - uses: actions/upload-artifact@v4
         with:

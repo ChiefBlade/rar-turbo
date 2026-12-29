@@ -16,7 +16,7 @@ struct Observation
   bool splitAfter;
   bool eligible;
   int64_t modified = 0;
-  // Set only by the native observer for RAR 1.5-4.x Win32 v29 Stored headers.
+  // Set only by the native observer for RAR 1.5-4.x Stored Win32 v20/v29 or Unix v20 headers.
   bool legacyStoredSize = false;
 };
 
@@ -45,7 +45,7 @@ public:
     }
     else
     {
-      // Some old Win32 RAR sets put a larger placeholder in *interior*
+      // Some old Win32 and Unix RAR sets put a larger placeholder in *interior*
       // split headers. The first and last size must still match exactly,
       // as must the successful listing and total of physical extents.
       m_legacyChain = m_legacyChain && o.legacyStoredSize;
