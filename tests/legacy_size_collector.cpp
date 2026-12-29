@@ -73,5 +73,50 @@ int main()
   varying.Observe(part(0,230000)); varying.Observe(part(1,placeholder));
   varying.Observe(extra); varying.Observe(part(2,230000));
   assert(!varying.Finish(true,"movie.bin",230000));
+  // Smaller repeated values are corroborated. Reject a mixed chain,
+  // impossible fragment sizes, an incomplete chain and wrong final size.
+  auto small = part(1,100000);
+  auto second = small; second.volume="test.r02";
+  auto four = [](Observation mid1, Observation mid2, Observation last) {
+    VolumeCollector c;
+    c.Observe(part(0,230000)); c.Observe(mid1); c.Observe(mid2); c.Observe(last);
+    return c.Finish(true,"movie.bin",230000)!=nullptr;
+  };
+  assert(four(small,second,part(2,230000)));
+  assert(!four(small,second,part(2,100000)));
+  assert(!four(small,second,part(2,230000,false)));
+  second.unpacked++;
+  assert(!four(small,second,part(2,230000)));
+  small.unpacked=second.unpacked=59999;
+  assert(!four(small,second,part(2,230000)));
+
+  auto mac = [](int i) {
+    Observation o=part(i,i==0 ? total : INT64_MAX,false);
+    o.macStored20=true;
+    o.unknownSize=i!=0;
+    return o;
+  };
+  VolumeCollector macTail;
+  macTail.Observe(mac(0)); macTail.Observe(mac(1));
+  assert(!macTail.Finish(true,"movie.bin",total));
+  macTail.Observe(mac(2));
+  assert(macTail.Finish(true,"movie.bin",total));
+  assert(!macTail.Finish(true,"movie.bin",total-1));
+  assert(!macTail.Finish(false,"movie.bin",total));
+  auto unknownFirst=mac(0); unknownFirst.unknownSize=true;
+  reject(unknownFirst,mac(1),mac(2));
+  reject(part(0,total),mac(1),mac(2));
+  auto other=mac(1); other.macStored20=false;
+  reject(mac(0),other,mac(2));
+  reject(mac(0),part(1,total,false),mac(2));
+  reject(mac(0),mac(1),part(2,total,false));
+  auto truncated=mac(2); truncated.packed--;
+  reject(mac(0),mac(1),truncated);
+  auto noSplit=mac(1); noSplit.splitBefore=false;
+  reject(mac(0),noSplit,mac(2));
+  auto wrong=mac(2); wrong.member="extra.bin";
+  reject(mac(0),mac(1),wrong);
+  auto unsafe=mac(1); unsafe.eligible=false;
+  reject(mac(0),unsafe,mac(2));
   std::cout << "Legacy stored placeholder acceptance and rejection tests passed\n";
 }

@@ -57,9 +57,16 @@ jobs:
           python3 -c 'import random; open("win32-placeholder/movie.bin","wb").write(random.Random(2026).randbytes(14*64000+31000))'
           python3 "$GITHUB_WORKSPACE/tests/make_win32_placeholder_fixture.py" win32-placeholder/movie.bin win32-placeholder/legacy.rar
           test "$(find win32-placeholder -name 'legacy.r[0-9][0-9]' | wc -l | tr -d ' ')" = 14
-          for variant in win32-v20 unix-v20 unix-v29-reject; do
+          for variant in win32-v20 unix-v20 unix-v29-reject win32-small win32-near unix-small mac-unknown mac-mixed-reject unix-unknown-reject; do
             mkdir -p "$variant"
-            if [ "$variant" = win32-v20 ]; then count=16; else count=15; fi
+            case "$variant" in
+              win32-v20) count=16 ;;
+              win32-small) count=28 ;;
+              win32-near) count=20 ;;
+              unix-small) count=46 ;;
+              mac-*|unix-unknown-reject) count=10 ;;
+              *) count=15 ;;
+            esac
             python3 -c "import random; open('$variant/movie.bin','wb').write(random.Random(2027).randbytes($count*64000+31000))"
             python3 "$GITHUB_WORKSPACE/tests/make_win32_placeholder_fixture.py" "$variant/movie.bin" "$variant/legacy.rar" "$variant"
             test "$(find "$variant" -name 'legacy.r[0-9][0-9]' | wc -l | tr -d ' ')" = "$count"
@@ -90,10 +97,12 @@ jobs:
           /tmp/rar-fixture-test "$first" /tmp/rar-fixtures/compressible/movie.bin reject
           /tmp/rar-fixture-test /tmp/rar-fixtures/legacy.rar /tmp/rar-fixtures/movie.bin accept
           /tmp/rar-fixture-test /tmp/rar-fixtures/win32-placeholder/legacy.rar /tmp/rar-fixtures/win32-placeholder/movie.bin accept
-          for variant in win32-v20 unix-v20; do
+          for variant in win32-v20 unix-v20 win32-small win32-near unix-small mac-unknown; do
             /tmp/rar-fixture-test "/tmp/rar-fixtures/$variant/legacy.rar" "/tmp/rar-fixtures/$variant/movie.bin" accept
           done
-          /tmp/rar-fixture-test /tmp/rar-fixtures/unix-v29-reject/legacy.rar /tmp/rar-fixtures/unix-v29-reject/movie.bin reject
+          for variant in unix-v29-reject mac-mixed-reject unix-unknown-reject; do
+            /tmp/rar-fixture-test "/tmp/rar-fixtures/$variant/legacy.rar" "/tmp/rar-fixtures/$variant/movie.bin" reject
+          done
           /tmp/rar-fixture-test /tmp/rar-fixtures/damaged/legacy.rar /tmp/rar-fixtures/movie.bin reject
           first=$(find /tmp/rar-fixtures -maxdepth 1 -name 'multi.part*.rar' | sort | head -1)
           test -n "$first"
@@ -104,7 +113,7 @@ jobs:
           RAR_TURBO_DISABLED=1 /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback
           /tmp/vfs-lifecycle /tmp/rar-fixtures/legacy.rar /tmp/rar-fixtures/movie.bin accept
           /tmp/vfs-lifecycle /tmp/rar-fixtures/win32-placeholder/legacy.rar /tmp/rar-fixtures/win32-placeholder/movie.bin accept
-          for variant in win32-v20 unix-v20; do
+          for variant in win32-v20 unix-v20 win32-small win32-near unix-small mac-unknown; do
             /tmp/vfs-lifecycle "/tmp/rar-fixtures/$variant/legacy.rar" "/tmp/rar-fixtures/$variant/movie.bin" accept
           done
           RAR_TEST_SMALL_STACK=1 /tmp/vfs-lifecycle /tmp/rar-fixtures/long/legacy.rar /tmp/rar-fixtures/long/movie.bin accept

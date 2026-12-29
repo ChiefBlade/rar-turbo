@@ -21,13 +21,13 @@ with tempfile.TemporaryDirectory() as temp:
         z.extractall(root)
     native = root / "vfs.rar.turbo"
     manifest = ET.parse(native / "addon.xml").getroot()
-    assert manifest.get("id") == "vfs.rar.turbo" and manifest.get("version") == "22.0.5.13"
+    assert manifest.get("id") == "vfs.rar.turbo" and manifest.get("version") == "22.0.5.15"
     hybrid = root / "hybrid"
     assemble(native, preindex, hybrid)
     mp = hybrid / "addon.xml"
     tree = ET.parse(mp)
-    tree.getroot().set("version", "22.0.5.14")
+    tree.getroot().set("version", "22.0.5.16")
     tree.write(mp, encoding="utf-8", xml_declaration=True)
-    verify_merged(native, hybrid, preindex, "22.0.5.14")
+    verify_merged(native, hybrid, preindex, "22.0.5.16")
     treezip(hybrid, output, "vfs.rar.turbo/")
 print("Windows hybrid:", output.name, hashlib.sha256(output.read_bytes()).hexdigest())

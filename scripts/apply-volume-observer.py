@@ -34,11 +34,14 @@ replace("lib/UnrarXLib/dll.cpp", """    FileHeader *hd=&Data->Arc.FileHead;
       WideToChar(hd->FileName, member, ASIZE(member));
       std::string memberName(member);
       std::replace(memberName.begin(), memberName.end(), char(92), char(47));
+      const bool macStored20 = arc.Format == RARFMT15 && hd->HostOS == HOST_MACOS &&
+          hd->UnpVer == 20 && hd->Method == 0 && !hd->LargeFile;
       const bool eligible = arc.Volume && !arc.Solid && !arc.Encrypted &&
           !arc.BrokenHeader && !arc.SFXSize &&
           (arc.Format == RARFMT15 || arc.Format == RARFMT50) &&
           hd->Method == 0 && !hd->Encrypted && !hd->Solid && !hd->Dir &&
-          !hd->UnknownUnpSize && hd->RedirType == FSREDIR_NONE &&
+          (!hd->UnknownUnpSize || (macStored20 && hd->SplitBefore)) &&
+          hd->RedirType == FSREDIR_NONE &&
           hd->PackSize > 0 && arc.NextBlockPos >= hd->PackSize;
       kodi::vfs::FileStatus status;
       const bool identified = eligible && kodi::vfs::StatFile(volume, status) &&
@@ -51,7 +54,8 @@ replace("lib/UnrarXLib/dll.cpp", """    FileHeader *hd=&Data->Arc.FileHead;
           identified ? static_cast<int64_t>(status.GetModificationTime()) : 0,
           arc.Format == RARFMT15 && hd->Method == 0 &&
           ((hd->HostOS == HOST_WIN32 && (hd->UnpVer == 29 || hd->UnpVer == 20)) ||
-           (hd->HostOS == HOST_UNIX && hd->UnpVer == 20))});
+           (hd->HostOS == HOST_UNIX && hd->UnpVer == 20)),
+          macStored20, hd->UnknownUnpSize});
     }
     if (Data->OpenMode==RAR_OM_LIST && hd->SplitBefore)""")
 
