@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Validate the full portable RTI2 listing and return unique volume metadata."""
+"""Validate the full portable RTI2/RTI3 listing and return unique volume metadata."""
 import struct
 import zlib
 
@@ -17,7 +17,8 @@ def safe_name(s, ascii_only=False):
 
 
 def decode(data, archive):
-    if not 20<=len(data)<=MAX_BYTES or data[:4]!=b"RTI2":
+    hierarchical=data[:4]==b"RTI3"
+    if not 20<=len(data)<=MAX_BYTES or data[:4] not in (b"RTI2",b"RTI3"):
         return None
     end=len(data)-8
     if struct.unpack_from("<Q",data,end)[0]!=zlib.crc32(data[:end]):
@@ -29,26 +30,30 @@ def decode(data, archive):
         n=struct.unpack_from("<Q",data,pos)[0];pos+=8
         if n>2**63-1: raise ValueError()
         return n
-    def name(ascii_only=False):
+    def name(ascii_only=False, path=False):
         nonlocal pos
         n=number()
         if not 1<=n<=8192 or pos+n>end: raise ValueError()
         s=data[pos:pos+n].decode("utf-8");pos+=n
-        if not safe_name(s,ascii_only): raise ValueError()
+        if not all(safe_name(part,ascii_only) for part in (s.split("/") if path else [s])): raise ValueError()
         return s
     try:
         if name(True)!=archive: return None
         members=number()
-        if not 2<=members<=MAX_MEMBERS: return None
-        seen_names=set();seen_volumes=set();volumes=[]
+        if not (1 if hierarchical else 2)<=members<=MAX_MEMBERS: return None
+        seen_names={};seen_volumes=set();volumes=[]
+        extended=False
         previous=None;last_end=0;last_size=0;last_modified=0
         count=0;split=False
         for _ in range(members):
-            member=name()
-            if member in seen_names: return None
-            seen_names.add(member)
+            member=name(path=hierarchical)
+            kind=number() if hierarchical else 0
+            if member in seen_names or kind>2: return None
+            seen_names[member]=kind==1
+            extended |= bool(kind or "/" in member)
             total,n=number(),number()
-            if not total or not 1<=n<=MAX_VOLUMES or count+n>MAX_EXTENTS: return None
+            if (not 1<=n<=MAX_VOLUMES or count+n>MAX_EXTENTS or
+                (kind and (total!=0 or n!=1)) or (not kind and not total)): return None
             count+=n;split|=n>1
             subtotal=0;member_volumes=set()
             for _ in range(n):
@@ -63,11 +68,14 @@ def decode(data, archive):
                     previous=volume;last_end=0;last_size=size;last_modified=modified
                     volumes.append((volume,size,modified))
                 if (size!=last_size or modified!=last_modified or not modified or
-                    physical<last_end or not length or physical+length>size):
+                    physical<last_end or not size or (bool(length)==bool(kind)) or physical+length>size):
                     return None
                 subtotal+=length;last_end=physical+length
             if subtotal!=total: return None
-        if pos!=end or not split or len(volumes)<2: return None
+        for member in seen_names:
+            parts=member.split("/")
+            if any(seen_names.get("/".join(parts[:i])) is False for i in range(1,len(parts))): return None
+        if pos!=end or not split or len(volumes)<2 or hierarchical!=extended: return None
         return volumes
     except (ValueError,UnicodeError,struct.error):
         return None

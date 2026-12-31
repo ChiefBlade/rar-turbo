@@ -36,3 +36,17 @@ r+=name("a.r00")+struct.pack("<QQQQ",20,50,1000,124)
 r+=struct.pack("<Q",zlib.crc32(r))
 assert endpoints(r,"a.rar",True)==expected
 print("RTI2 C++/Python cross-format, invalid record and Unicode RTI1 tests passed")
+
+new=Path(sys.argv[1]+".rti3").read_bytes()
+assert new[:4]==b"RTI3"
+assert record2.decode(new,"a.rar")==expected
+assert record_digest(new,"a.rar")
+assert endpoints(new,"a.rar",True)==expected
+assert not record2.decode(new,"wrong.rar")
+# Recompute CRC after attempting to turn a zero-byte directory into data.
+bad=bytearray(new[:-8])
+loc=bad.index(b"Video",bad.index("Video/Göta.bin".encode())+len("Video/Göta.bin".encode()))+len("Video")
+struct.pack_into("<Q",bad,loc,0)
+bad+=struct.pack("<Q",zlib.crc32(bad))
+assert not record2.decode(bad,"a.rar")
+print("RTI3 cross-language directory and zero byte markers passed")

@@ -85,6 +85,10 @@ jobs:
           python3 -c 'from pathlib import Path; p=Path("damaged/legacy.r00"); b=bytearray(p.read_bytes()); b[7]^=255; p.write_bytes(b)'
           printf 'second member' > extra.txt
           rar a -m0 -v64k -ep multi.rar movie.bin extra.txt
+          mkdir -p hierarchy/dir
+          cp movie.bin extra.txt hierarchy/dir/
+          touch hierarchy/dir/empty.txt
+          (cd hierarchy && rar a -m0 -v64k -r stored.rar dir)
           mkdir unicode
           cp movie.bin "unicode/Göta.bin"
           (cd unicode && rar a -m0 -v64k -ep stored.rar Göta.bin)
@@ -132,6 +136,8 @@ jobs:
           RAR_TURBO_DISABLED=1 /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin fallback-probe | tee /tmp/patched-probe.log
           first=$(find /tmp/rar-fixtures/unicode -name 'stored.part*.rar' | sort | head -1)
           RAR_TEST_MEMBER="Göta.bin" /tmp/vfs-lifecycle "$first" "/tmp/rar-fixtures/unicode/Göta.bin" accept
+          first=$(find /tmp/rar-fixtures/hierarchy -name 'stored.part*.rar' | sort | head -1)
+          RAR_TEST_MEMBER="dir/movie.bin" /tmp/vfs-lifecycle "$first" /tmp/rar-fixtures/movie.bin hierarchy
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -g tests/archive_codec.cpp -o /tmp/archive-codec
           /tmp/archive-codec /tmp/record2.rti
           python3 tests/test_record2.py /tmp/record2.rti

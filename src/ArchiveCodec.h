@@ -7,9 +7,7 @@
 
 namespace rarturbo
 {
-// Flat, round-trip UTF-8 filenames only. A complete multi-member listing
-// is never reduced to a preferred video file. Directories, redirects,
-// ambiguous paths and zero-length members remain on native fallback.
+// RTI2 remains flat. RTI3 extends complete listings with safe paths and zero-byte markers.
 inline bool SafeUTF8Name(const std::string& s, bool asciiOnly=false)
 {
   if (s.empty() || s=="." || s==".." || s.size()>8192) return false;
@@ -40,6 +38,18 @@ inline bool SafeUTF8Name(const std::string& s, bool asciiOnly=false)
   }
   return true;
 }
+inline bool SafeMemberPath(const std::string& path)
+{
+  if (path.size()>8192) return false;
+  size_t start=0;
+  for (;;)
+  {
+    const auto end=path.find('/',start);
+    if(!SafeUTF8Name(path.substr(start,end-start))) return false;
+    if(end==std::string::npos) return true;
+    start=end+1;
+  }
+}
 struct ArchiveRecord
 {
   std::string archive;
@@ -49,21 +59,30 @@ class ArchiveCodec
 {
 public:
   static constexpr size_t MaxMembers=256, MaxExtents=16384;
+  static bool Hierarchical(const ArchiveRecord& r)
+  {
+    for(const auto& m:r.members)
+      if(m.marker || m.name.find('/')!=std::string::npos) return true;
+    return false;
+  }
   static bool Valid(const ArchiveRecord& r)
   {
-    if(!SafeUTF8Name(r.archive,true) || r.members.size()<2 || r.members.size()>MaxMembers)
+    if(!SafeUTF8Name(r.archive,true) || r.members.size()<(Hierarchical(r)?1:2) || r.members.size()>MaxMembers)
       return false;
-    std::set<std::string> names, volumes;
+    std::map<std::string,bool> names;
+    std::set<std::string> volumes;
     std::string previous;
     int64_t lastEnd=0,lastSize=0,lastModified=0;
     size_t count=0;
     bool split=false;
     for(const auto& m:r.members)
     {
-      if(!SafeUTF8Name(m.name) || !names.insert(m.name).second ||
-         !m.index.Ready(m.index.Size())) return false;
+      if(!SafeMemberPath(m.name) || !names.emplace(m.name,m.directory).second ||
+         (m.marker ? (m.index.Size()!=0 || !m.index.Extents().empty() || m.marker->length!=0)
+                   : (m.directory || !m.index.Ready(m.index.Size())))) return false;
       split = split || m.index.Extents().size()>1;
-      for(const auto& e:m.index.Extents())
+      const auto extents=m.marker?std::vector<Extent>{*m.marker}:m.index.Extents();
+      for(const auto& e:extents)
       {
         if(++count>MaxExtents || !SafeUTF8Name(e.volume,true) || e.modified<=0)
           return false;
@@ -74,22 +93,32 @@ public:
           previous=e.volume; lastEnd=0; lastSize=e.volumeSize; lastModified=e.modified;
         }
         if(e.volumeSize!=lastSize || e.modified!=lastModified || e.physical<lastEnd ||
-           e.physical<0 || e.length<=0 || e.physical>e.volumeSize ||
+           e.physical<0 || e.volumeSize<=0 || e.length<0 || (!m.marker && e.length==0) || e.physical>e.volumeSize ||
            e.length>e.volumeSize-e.physical) return false;
         lastEnd=e.physical+e.length;
       }
     }
+    for(const auto& pair:names)
+      for(size_t slash=pair.first.find('/');slash!=std::string::npos;slash=pair.first.find('/',slash+1))
+      {
+        auto parent=names.find(pair.first.substr(0,slash));
+        if(parent!=names.end() && !parent->second) return false;
+      }
     return split && volumes.size()>1;
   }
   static std::string Encode(const ArchiveRecord& r)
   {
     if(!Valid(r)) return {};
-    std::string out="RTI2";
+    const bool hierarchical=Hierarchical(r);
+    std::string out=hierarchical?"RTI3":"RTI2";
     PutString(out,r.archive); Put(out,r.members.size());
     for(const auto& m:r.members)
     {
-      PutString(out,m.name); Put(out,m.index.Size()); Put(out,m.index.Extents().size());
-      for(const auto& e:m.index.Extents())
+      PutString(out,m.name);
+      if(hierarchical) Put(out,m.marker?(m.directory?1:2):0);
+      const auto extents=m.marker?std::vector<Extent>{*m.marker}:m.index.Extents();
+      Put(out,m.index.Size()); Put(out,extents.size());
+      for(const auto& e:extents)
       {
         PutString(out,e.volume); Put(out,e.physical); Put(out,e.length);
         Put(out,e.volumeSize); Put(out,e.modified);
@@ -101,32 +130,44 @@ public:
   }
   static std::optional<ArchiveRecord> Decode(std::string_view bytes,const std::string& archive)
   {
-    if(bytes.size()<12 || bytes.size()>IndexCodec::MaxBytes || bytes.substr(0,4)!="RTI2") return {};
+    const bool hierarchical=bytes.substr(0,4)=="RTI3";
+    if(bytes.size()<12 || bytes.size()>IndexCodec::MaxBytes ||
+       (!hierarchical && bytes.substr(0,4)!="RTI2")) return {};
     auto p=bytes.substr(0,bytes.size()-8), tail=bytes.substr(bytes.size()-8);
     uint64_t crc;
     if(!Get(tail,crc)||crc!=Crc(p)) return {};
     p.remove_prefix(4);
     ArchiveRecord r; uint64_t count;
-    if(!GetString(p,r.archive)||r.archive!=archive||!Get(p,count)||count<2||count>MaxMembers) return {};
+    if(!GetString(p,r.archive)||r.archive!=archive||!Get(p,count)||count<(hierarchical?1:2)||count>MaxMembers) return {};
     size_t seen=0;
     for(uint64_t j=0;j<count;++j)
     {
       MemberIndex m{"",VolumeIndex(true)};
-      uint64_t total,n;
-      if(!GetString(p,m.name)||!Get(p,total)||!Get(p,n)||!total||!Signed(total)||
+      uint64_t total,n,kind=0;
+      if(!GetString(p,m.name)||(!hierarchical && !SafeUTF8Name(m.name))||
+         (hierarchical && (!Get(p,kind)||kind>2))||
+         !Get(p,total)||!Get(p,n)||!Signed(total)||
+         (kind ? (total!=0 || n!=1) : total==0)||
          !n||n>IndexCodec::MaxVolumes||n>MaxExtents-seen) return {};
       seen+=static_cast<size_t>(n);
       for(uint64_t i=0;i<n;++i)
       {
         std::string volume; uint64_t physical,length,size,modified;
         if(!GetString(p,volume)||!Get(p,physical)||!Get(p,length)||!Get(p,size)||!Get(p,modified)||
-           !Signed(physical)||!Signed(length)||!Signed(size)||!Signed(modified)||
-           !m.index.Append(volume,physical,length,size,i!=0,i+1<n,modified)) return {};
+           !Signed(physical)||!Signed(length)||!Signed(size)||!Signed(modified)) return {};
+        if(kind)
+        {
+          if(length) return {};
+          m.marker=Extent{volume,0,static_cast<int64_t>(physical),0,
+                         static_cast<int64_t>(size),static_cast<int64_t>(modified)};
+          m.directory=kind==1;
+        }
+        else if(!m.index.Append(volume,physical,length,size,i!=0,i+1<n,modified)) return {};
       }
-      if(!m.index.Ready(total)) return {};
+      if(!kind && !m.index.Ready(total)) return {};
       r.members.push_back(std::move(m));
     }
-    if(!p.empty()||!Valid(r)) return {};
+    if(!p.empty()||Hierarchical(r)!=hierarchical||!Valid(r)) return {};
     return r;
   }
 private:

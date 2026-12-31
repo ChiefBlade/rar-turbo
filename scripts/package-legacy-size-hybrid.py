@@ -27,9 +27,9 @@ with tempfile.TemporaryDirectory() as temp:
     assemble(native, preindex, hybrid)
     mp = hybrid / "addon.xml"
     tree = ET.parse(mp)
-    tree.getroot().set("version", "22.0.5.17")
+    tree.getroot().set("version", "22.0.5.18")
     tree.write(mp, encoding="utf-8", xml_declaration=True)
-    verify_merged(native, hybrid, preindex, "22.0.5.17")
+    verify_merged(native, hybrid, preindex, "22.0.5.18")
     # Start from the exact pinned worker, then apply only the RTI2-aware
     # readers. Publisher, retry scheduling and service entry stay unchanged.
     overlay=Path(__file__).resolve().parents[1]/"worker"

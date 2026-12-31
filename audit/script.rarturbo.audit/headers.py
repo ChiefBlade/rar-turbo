@@ -268,6 +268,30 @@ def summarize(volumes, issues, discovered):
     return pattern, detail
 
 
+def fingerprint(rows):
+    # No paths or credentials in persisted classifications; include all volume
+    # names, sizes and mtimes, in discovered order. Not a payload integrity check.
+    if not rows or any(size<=0 or mtime<=0 for _,size,mtime in rows):
+        return None
+    return hashlib.sha256(json.dumps(rows,ensure_ascii=True,separators=(",",":")).encode()).hexdigest()
+
+
+def current_fingerprint(root,vfs,ready):
+    try:
+        paths,issues=volume_paths(root,vfs,ready)
+        if issues: return None
+        rows=[]
+        for path,name in paths:
+            gate(ready)
+            st=vfs.Stat(path)
+            rows.append((name,int(st.st_size()),int(st.st_mtime())))
+        return fingerprint(rows)
+    except InterruptedError:
+        raise
+    except Exception:
+        return None
+
+
 def inspect(root, vfs, ready):
     try:
         paths, issues = volume_paths(root, vfs, ready)
@@ -299,6 +323,25 @@ def inspect(root, vfs, ready):
             break
     pattern, detail=summarize(volumes,issues,len(paths))
     detail["volume_count_discovered"]=len(paths)
+    # Only complete, CRC-checked RAR4 header walks with a finished last
+    # volume qualify for automatic exclusion. All ambiguous cases stay targets.
+    classification=None
+    files=[h for v in volumes for h in v["headers"] if h["type"]=="file" and "packed_size" in h]
+    main=[h for v in volumes for h in v["headers"] if h["type"]=="main" and "volume" in h]
+    ends=[h for v in volumes[-1:] for h in v["headers"] if h["type"]=="end" and "next_volume" in h]
+    complete=(bool(paths) and len(paths)==len(volumes) and not issues and
+              pattern["formats"]==["RAR1.5-4.x"] and
+              not (set(pattern["issues"])-{"physical_EOF_without_end_header"}) and
+              len(main)==len(paths) and bool(files) and not files[0]["split_before"] and
+              not files[-1]["split_after"] and not any(h["next_volume"] for h in ends))
+    if complete:
+        if any(not h["stored"] for h in files): classification="compressed"
+        elif len(paths)==1 and not main[0]["volume"] and all(not h["split_before"] and not h["split_after"] for h in files):
+            classification="single_volume"
+    if classification:
+        sig=fingerprint([(v.get("name",""),v.get("size",0),v.get("mtime",0)) for v in volumes])
+        if sig:
+            detail["exclusion"]={"kind":classification,"fingerprint":sig}
     return pattern, detail
 
 

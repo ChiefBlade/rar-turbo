@@ -17,6 +17,9 @@ static bool unpack=false, sharing=false;
 static int sharedHits=0;
 #if __has_include("SharedIndex.h")
 #include "SharedIndex.h"
+#if __has_include("ArchiveCodec.h")
+#include "ArchiveCodec.h"
+#endif
 #endif
 static FILE* AsFile(void* f){return static_cast<FILE*>(f);}
 static int run(int argc,char** argv)
@@ -118,8 +121,9 @@ static int run(int argc,char** argv)
     return 0;
   }
 #if __has_include("ArchiveCodec.h")
-  if(std::string(argv[3])=="multi")
+  if(std::string(argv[3])=="multi" || std::string(argv[3])=="hierarchy")
   {
+    const bool hierarchy=std::string(argv[3])=="hierarchy";
     assert(api.read(&vfs,h,out.data(),out.size())==int64_t(out.size()) && out==expected);
     assert(api.close(&vfs,h));
     addon.DisconnectAll();
@@ -130,7 +134,7 @@ static int run(int argc,char** argv)
     assert(api.read(&vfs,h,out.data(),1)==1 && out[0]==expected.back());
     assert(api.close(&vfs,h));
     // All members, including the sidecar, must remain visible after cache restore.
-    url.filename="extra.txt";
+    url.filename=hierarchy?"dir/extra.txt":"extra.txt";
     auto side=api.open(&vfs,&url);
     assert(side);
     const std::string text="second member";
@@ -146,7 +150,14 @@ static int run(int argc,char** argv)
         (std::to_string(hash)+".rti");
     std::ifstream src(cache,std::ios::binary);
     std::string record((std::istreambuf_iterator<char>(src)),{});
-    assert(record.compare(0,4,"RTI2")==0);
+    assert(record.compare(0,4,hierarchy?"RTI3":"RTI2")==0);
+    if(hierarchy)
+    {
+      auto parsed=rarturbo::ArchiveCodec::Decode(record,std::filesystem::path(argv[1]).filename().string());
+      assert(parsed && parsed->members.size()==4);
+      assert(std::any_of(parsed->members.begin(),parsed->members.end(),[](auto& m){return m.directory && m.name=="dir";}));
+      assert(std::any_of(parsed->members.begin(),parsed->members.end(),[](auto& m){return m.marker && !m.directory && m.name=="dir/empty.txt";}));
+    }
     src.close();
     addon.DisconnectAll();
     const auto id=rarturbo::SharedIndex::Identity(argv[1],"/tmp/rar-fixtures/");
@@ -157,7 +168,7 @@ static int run(int argc,char** argv)
     {std::ofstream dst(remote,std::ios::binary);dst<<"RTS1\n"<<id<<"\n"<<record;assert(dst.good());}
     std::filesystem::remove(cache);
     sharing=true;
-    url.filename="movie.bin";
+    url.filename=hierarchy?"dir/movie.bin":"movie.bin";
     h=api.open(&vfs,&url);
     assert(h && sharedHits==1);
     assert(api.seek(&vfs,h,-1,SEEK_END)==int64_t(expected.size()-1));

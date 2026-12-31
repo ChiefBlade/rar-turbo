@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Read-only observation of RTI1 and RTI2 local caches.
+"""Read-only observation of RTI1, RTI2 and RTI3 local caches.
 
 This is not source validation or proof that the VFS served a cache hit.
 A key mismatch must remain unconfirmed, never be treated as a hit.
@@ -35,7 +35,7 @@ def cache_name(root):
 
 
 def record_digest(data, archive):
-    if data[:4] == b"RTI2":
+    if data[:4] in (b"RTI2", b"RTI3"):
         return hashlib.sha256(data).digest() if record2.decode(data, archive) else None
     # RTI1 stores the archive's basename and a CRC32 in a uint64 tail.
     # This checks identity and integrity of the observed file, not live volumes.

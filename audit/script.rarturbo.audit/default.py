@@ -11,7 +11,7 @@ from urllib.parse import unquote
 from cacheprobe import CacheProbe, cache_name, record_digest, MAX_BYTES
 from indexer import archive_root, LIBRARIES, PAGE_SIZE, prewarm
 from publisher import identity, filename, mapped_root, Publisher
-from headers import Groups, inspect
+from headers import Groups, inspect, current_fingerprint
 from contextlib import contextmanager
 
 
@@ -123,8 +123,30 @@ def inventory(roots, probe, media, folder, ready, tick):
     return states
 
 
-def coverage(roots, base_counts, states, retry, version):
+SUBTITLE_EXTENSIONS={".srt",".ass",".ssa",".sub",".idx",".vtt",".sup",".smi",".sami"}
+def library_exclusion(items):
+    return "library_subtitle_reference" if items and all(os.path.splitext(item["member"])[1].lower() in SUBTITLE_EXTENSIONS for item in items) else None
+
+def read_exclusions(path,version):
+    try:
+        with open(path,"rb") as f: data=json.loads(f.read(4*1024*1024+1))
+        if data.get("schema")==1 and data.get("native_version")==version and isinstance(data.get("entries"),dict):
+            return {k:v for k,v in data["entries"].items()
+                    if isinstance(v,dict) and v.get("kind") in ("compressed","single_volume")
+                    and isinstance(v.get("fingerprint"),str)}
+    except Exception:
+        pass
+    return {}
+
+def save_exclusions(path,version,entries):
+    tmp=path+".tmp"
+    with open(tmp,"w",encoding="utf-8") as f:
+        json.dump({"schema":1,"native_version":version,"entries":entries},f,separators=(",",":"))
+    os.replace(tmp,path)
+
+def coverage(roots, base_counts, states, retry, version, classifications=None):
     counts = collections.Counter(base_counts)
+    classifications=classifications or {}
     now = time.time()
     retry_entries = retry.get("entries", {}) if retry.get("namespace") == version else {}
     exceptions, short_indexed = [], []
@@ -156,6 +178,9 @@ def coverage(roots, base_counts, states, retry, version):
         if different:
             row["valid_pair_different_payload"] = True
         if local != "valid" or shared != "valid" or different:
+            classification=library_exclusion(items) or classifications.get(root) or "unresolved"
+            row["classification"]=classification
+            counts["classification_"+classification]+=1
             exceptions.append(row)
         elif "short" in flags or "sample_name" in flags:
             short_indexed.append(row)
@@ -183,8 +208,10 @@ def targets(states, mode, can_publish):
 
 
 def process(selected, states, *, mode, probe, media, folder, vfs, rpc, ready,
-            pause, progress, publisher):
+            pause, progress, publisher, classifications=None, exclusions=None):
     """Update only selected observations; preserve partial progress on cancel."""
+    classifications=classifications if classifications is not None else {}
+    exclusions=exclusions if exclusions is not None else {}
     stats=collections.Counter()
     groups=Groups()
     outcomes=[]
@@ -225,6 +252,14 @@ def process(selected, states, *, mode, probe, media, folder, vfs, rpc, ready,
                 pattern,detail=inspect(root,vfs,ready)
                 groups.add(archive_id(root),pattern,detail)
                 row["diagnosed"]=True
+                if detail.get("exclusion"):
+                    known=detail["exclusion"]
+                    exclusions[archive_id(root)]=known
+                    classifications[root]=known["kind"]
+                    row["classification"]=known["kind"]
+                else:
+                    exclusions.pop(archive_id(root),None)
+                    classifications.pop(root,None)
             except InterruptedError:
                 row["diagnostic_interrupted"]=True
             t_header+=time.monotonic()-t
@@ -234,6 +269,8 @@ def process(selected, states, *, mode, probe, media, folder, vfs, rpc, ready,
                    seconds=round(time.monotonic()-archive_started,3))
         if (old[0][0]!="valid" and states[root][0][0]=="valid"):
             stats["local_recovered"]+=1
+            exclusions.pop(archive_id(root),None)
+            classifications.pop(root,None)
         if (old[1][0]!="valid" and states[root][1][0]=="valid"):
             stats["shared_recovered"]+=1
         outcomes.append(row)
@@ -297,10 +334,12 @@ def main():
     choice=ui.select(title,["Retry missing indexes + diagnose remaining (recommended)",
                            "Audit only (no media access)",
                            "Retry missing indexes only",
-                           "Diagnose missing local indexes only (header read)"])
+                           "Diagnose missing local indexes only (header read)",
+                           "Force retry all missing + diagnose (include exclusions)"])
     if choice<0:
         return
-    mode=("retry_diagnose","audit","retry","diagnose")[choice]
+    mode=("retry_diagnose","audit","retry","diagnose","retry_diagnose")[choice]
+    force=choice==4
     dialog=xbmcgui.DialogProgress()
     open_dialog=False
     def ready():
@@ -351,15 +390,35 @@ def main():
             t=time.monotonic()
             states=inventory(roots,probe,media,shared,ready,
                              lambda n:dialog.update(int(100*n/max(len(roots),1)),"Checking existing index files..."))
+            exclusion_path=os.path.join(profile,"audit-exclusions-v1.json")
+            exclusions=read_exclusions(exclusion_path,version)
+            classifications={}
             before,exceptions,shorts=coverage(roots,base_counts,states,retry,version)
             inventory_time=time.monotonic()-t
             job=None
             candidate_count=0
             limit=None
             if mode!="audit":
+                candidates=targets(states,mode,publisher is not None)
+                skipped=set()
+                if not force and mode!="diagnose":
+                    for i,root in enumerate(candidates):
+                        if not safe(): raise InterruptedError()
+                        if not local_needed(states[root]) or states[root][1][0]=="valid": continue
+                        if library_exclusion(roots[root]):
+                            skipped.add(root)
+                            continue
+                        known=exclusions.get(archive_id(root))
+                        if known:
+                            dialog.update(int(100*i/max(len(candidates),1)),"Checking known exclusions...")
+                            if current_fingerprint(root,xbmcvfs,safe)==known["fingerprint"]:
+                                skipped.add(root)
+                                classifications[root]=known["kind"]
+                            else:
+                                exclusions.pop(archive_id(root),None)
+                    candidates=[r for r in candidates if r not in skipped]
                 dialog.close()
                 open_dialog=False
-                candidates=targets(states,mode,publisher is not None)
                 candidate_count=len(candidates)
                 if candidate_count:
                     sizes=[None]+[n for n in (25,100) if n<candidate_count]
@@ -376,12 +435,22 @@ def main():
                 job=process(selected,states,mode=mode,probe=probe,media=media,folder=shared,
                             vfs=xbmcvfs,rpc=xbmc.executeJSONRPC,ready=safe,
                             pause=lambda:not monitor.waitForAbort(0.1) and safe(),publisher=publisher,
-                            progress=lambda i,n,stage:dialog.update(int(100*i/max(n,1)),f"{stage}: {i+1}/{n}"))
-                after,exceptions,shorts=coverage(roots,base_counts,states,retry,version)
+                            progress=lambda i,n,stage:dialog.update(int(100*i/max(n,1)),f"{stage}: {i+1}/{n}"),
+                            classifications=classifications,exclusions=exclusions)
+                # Keep only completed physical observations for this version.
+                save_exclusions(exclusion_path,version,exclusions)
+                after,exceptions,shorts=coverage(roots,base_counts,states,retry,version,classifications)
             else:
                 after=before
             remaining=targets(states,mode,publisher is not None)
-            result={"schema":2,"audit_version":"0.3.0","native_version":version,"mode":mode,
+            excluded=[r for r in remaining if local_needed(states[r]) and states[r][1][0]!="valid"
+                      and (library_exclusion(roots[r]) or classifications.get(r))]
+            excluded_set=set(excluded)
+            unresolved=[r for r in remaining if r not in excluded_set]
+            result={"schema":3,"audit_version":"0.4.0","native_version":version,"mode":mode,
+                    "force_retry":force,"intentional_exclusions":len(excluded),
+                    "skipped_known_exclusions":len(skipped) if mode!="audit" else 0,
+                    "unresolved_targets":len(unresolved) if mode!="audit" else None,
                     "complete":job is None or job["complete"],"shared_checked":bool(shared),
                     "publish_enabled":publish_enabled,"counts":after,
                     "before_counts":before,
@@ -389,12 +458,12 @@ def main():
                                       if after.get(k,0)!=before.get(k,0)},
                     "exceptions":exceptions,"short_or_sample_indexed":shorts,
                     "other_short_library_items":other_short,
-                    "target_candidates":candidate_count,"batch_limit":limit,"remaining_targets":len(remaining) if mode!="audit" else None,
+                    "target_candidates":candidate_count,"batch_limit":limit,"remaining_targets":len(unresolved) if mode!="audit" else None,
                     "targeted":job,
                     "timings":{"discovery_seconds":round(discovery_time,3),
                                "inventory_seconds":round(inventory_time,3),
                                "elapsed_seconds":round(time.monotonic()-start,3)},
-                    "note":"Index identity/integrity observations, not live validity. Coverage after retry uses refreshed selected roots; untouched roots retain baseline observations. Runtime is library metadata. Explicit retry ignores deferred journal without changing it. A valid shared index suppresses header diagnosis of a missing local cache. Header patterns are clues, not proven decoder rejection reasons; no payload hashes. RAR5 and unsupported signatures are not parsed."}
+                    "note":"Index identity/integrity observations, not live validity. Coverage after retry uses refreshed selected roots; untouched roots retain baseline observations. Runtime is library metadata. Explicit retry ignores deferred journal without changing it. A valid shared index suppresses header diagnosis of a missing local cache. Header patterns are clues, not proven decoder rejection reasons; no payload hashes. Subtitle-only is based on library references, not physical contents. Known physical exclusions skip manual retries only after checking all volume names/sizes/mtimes for this native version; force retry bypasses them. RAR5 and unsupported signatures are not parsed."}
             name="RAR-Turbo-Audit-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json"
             output=os.path.join(xbmcvfs.translatePath("special://profile/"),name)
             with open(output,"x",encoding="utf-8") as f:
@@ -409,7 +478,8 @@ def main():
                 if job:
                     c=job["counts"]
                     message+=("\nAttempted: %d. Local recovered: %d. Shared recovered: %d.\nDiagnosed: %d. Remaining targets: %d."%
-                              (c["attempted"],c["local_recovered"],c["shared_recovered"],job["diagnosis"]["diagnosed"],len(remaining)))
+                              (c["attempted"],c["local_recovered"],c["shared_recovered"],job["diagnosis"]["diagnosed"],len(unresolved)))
+                    message+="\nExcluded: %d. Skipped this run: %d."%(len(excluded),len(skipped))
                     if not job["complete"]:
                         message+="\nStopped early. Partial report saved."
                 ui.ok(title,message)

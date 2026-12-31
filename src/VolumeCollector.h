@@ -4,6 +4,7 @@
 #include <utility>
 #include <set>
 #include <map>
+#include <optional>
 
 namespace rarturbo
 {
@@ -24,6 +25,7 @@ struct Observation
   // RAR 1.5-4.x Mac v20 Stored, without LHD_LARGE.
   bool macStored20 = false;
   bool unknownSize = false;
+  bool directory = false;
 };
 
 // One instance per successful archive listing. Deliberately rejects archives
@@ -131,6 +133,8 @@ struct MemberIndex
 {
   std::string name;
   VolumeIndex index;
+  std::optional<Extent> marker = {}; // zero-byte directory or empty file
+  bool directory = false;
 };
 class VolumeCollector
 {
@@ -144,18 +148,30 @@ public:
       m_failed = true;
       return;
     }
-    if (m_members.empty() || m_members.back().first != o.member)
+    if (m_members.empty() || m_members.back().name != o.member)
     {
-      if ((!m_members.empty() && !m_members.back().second.Complete()) ||
+      if ((!m_members.empty() && !m_members.back().Complete()) ||
           o.splitBefore || m_names.count(o.member) || m_members.size() >= 256)
       {
         m_failed = true;
         return;
       }
       m_names.insert(o.member);
-      m_members.emplace_back(o.member, MemberCollector(true));
+      m_members.emplace_back(Entry{o.member});
     }
-    m_members.back().second.Observe(o);
+    auto& entry=m_members.back();
+    if (o.packed==0 && o.unpacked==0 && !o.unknownSize && !o.splitBefore && !o.splitAfter)
+    {
+      if (entry.marker || entry.data.Complete() || entry.dataStarted || o.volume.empty() ||
+          o.physical<0 || o.volumeSize<=0 || o.physical>o.volumeSize || o.modified<=0)
+      { m_failed=true; return; }
+      entry.marker=Extent{o.volume,0,o.physical,0,o.volumeSize,o.modified};
+      entry.directory=o.directory;
+      return;
+    }
+    if (entry.marker || o.directory) {m_failed=true; return;}
+    entry.dataStarted=true;
+    entry.data.Observe(o);
   }
   std::vector<MemberIndex> Members(bool listingSucceeded) const
   {
@@ -163,9 +179,13 @@ public:
     if (!listingSucceeded || m_failed || m_members.empty()) return out;
     for (const auto& m : m_members)
     {
-      const auto* idx = m.second.Complete();
-      if (!idx) return {};
-      out.push_back({m.first, *idx});
+      if (m.marker) out.push_back({m.name,VolumeIndex(true),m.marker,m.directory});
+      else
+      {
+        const auto* idx = m.data.Complete();
+        if (!idx) return {};
+        out.push_back({m.name, *idx});
+      }
     }
     return out;
   }
@@ -173,7 +193,7 @@ public:
                             int64_t expectedSize) const
   {
     if (!listingSucceeded || m_failed || m_members.size()!=1) return nullptr;
-    auto* idx=m_members.front().second.Finish(true,member,expectedSize);
+    auto* idx=m_members.front().data.Finish(true,member,expectedSize);
     return idx && idx->Extents().size()>1 ? idx : nullptr;
   }
   void AuthorizeCompleteListing() { m_authorized = true; }
@@ -184,15 +204,22 @@ public:
     if (!listingSucceeded || m_failed || !m_authorized) return nullptr;
     for (const auto& m : m_members)
     {
-      const auto* idx=m.second.Complete();
-      if (!idx) return nullptr;
+      if (!m.Complete()) return nullptr;
     }
     for (const auto& m : m_members)
-      if (m.first==member) return m.second.Finish(true,member,expectedSize);
+      if (m.name==member && !m.marker) return m.data.Finish(true,member,expectedSize);
     return nullptr;
   }
 private:
-  std::vector<std::pair<std::string,MemberCollector>> m_members;
+  struct Entry
+  {
+    std::string name;
+    MemberCollector data{true};
+    std::optional<Extent> marker{};
+    bool directory=false, dataStarted=false;
+    bool Complete() const { return bool(marker) || data.Complete()!=nullptr; }
+  };
+  std::vector<Entry> m_members;
   std::set<std::string> m_names;
   size_t m_observations=0;
   bool m_failed=false;

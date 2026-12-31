@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Advisory endpoint checks for RTI1 and RTI2. Native Open still validates every volume."""
+"""Advisory endpoint checks for RTI1, RTI2 and RTI3. Native Open still validates every volume."""
 import os
 import struct
 import record2
@@ -7,7 +7,7 @@ from cacheprobe import archive_path, cache_name, record_digest, MAX_BYTES
 
 
 def endpoints(data, archive, all_volumes=False):
-    if data[:4] == b"RTI2":
+    if data[:4] in (b"RTI2", b"RTI3"):
         volumes = record2.decode(data, archive)
         # Multi-member cached listings depend on every observed volume.
         return volumes

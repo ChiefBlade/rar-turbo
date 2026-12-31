@@ -39,10 +39,13 @@ replace("lib/UnrarXLib/dll.cpp", """    FileHeader *hd=&Data->Arc.FileHead;
       const bool eligible = arc.Volume && !arc.Solid && !arc.Encrypted &&
           !arc.BrokenHeader && !arc.SFXSize &&
           (arc.Format == RARFMT15 || arc.Format == RARFMT50) &&
-          hd->Method == 0 && !hd->Encrypted && !hd->Solid && !hd->Dir &&
+          hd->Method == 0 && !hd->Encrypted && !hd->Solid &&
+          (!hd->Dir || (hd->PackSize==0 && hd->UnpSize==0)) &&
           (!hd->UnknownUnpSize || (macStored20 && hd->SplitBefore)) &&
           hd->RedirType == FSREDIR_NONE &&
-          hd->PackSize > 0 && arc.NextBlockPos >= hd->PackSize;
+          (hd->PackSize > 0 || (hd->PackSize==0 && hd->UnpSize==0 &&
+            !hd->SplitBefore && !hd->SplitAfter && !hd->UnknownUnpSize)) &&
+          arc.NextBlockPos >= hd->PackSize;
       kodi::vfs::FileStatus status;
       const bool identified = eligible && WideToUtfSize(hd->FileName)<=ASIZE(member) &&
           kodi::vfs::StatFile(volume, status) &&
@@ -56,7 +59,7 @@ replace("lib/UnrarXLib/dll.cpp", """    FileHeader *hd=&Data->Arc.FileHead;
           arc.Format == RARFMT15 && hd->Method == 0 &&
           ((hd->HostOS == HOST_WIN32 && (hd->UnpVer == 29 || hd->UnpVer == 20)) ||
            (hd->HostOS == HOST_UNIX && hd->UnpVer == 20)),
-          macStored20, hd->UnknownUnpSize});
+          macStored20, hd->UnknownUnpSize, hd->Dir});
     }
     if (Data->OpenMode==RAR_OM_LIST && hd->SplitBefore)""")
 
@@ -262,9 +265,9 @@ void WriteLocalIndex(const std::string& path,const std::string& data)
   else
     kodi::vfs::DeleteFile(temporary);
 }
-bool MakeTurboHeader(const std::string& member, int64_t size, RARHeaderDataEx& header)
+bool MakeTurboHeader(const std::string& member, int64_t size, RARHeaderDataEx& header, bool directory=false)
 {
-  if (!rarturbo::SafeUTF8Name(member) || size<=0 ||
+  if (!rarturbo::SafeMemberPath(member) || size<0 || (directory && size!=0) ||
       member.size()>=ASIZE(header.FileName) || member.size()>=ASIZE(header.FileNameW))
     return false;
   if (!UtfToWide(member.c_str(),header.FileNameW,ASIZE(header.FileNameW))) return false;
@@ -276,6 +279,7 @@ bool MakeTurboHeader(const std::string& member, int64_t size, RARHeaderDataEx& h
   header.UnpSize=static_cast<unsigned int>(n);
   header.UnpSizeHigh=static_cast<unsigned int>(n>>32);
   header.Method=0x30;
+  if(directory) { header.Flags=RHDF_DIRECTORY; header.FileAttr=16; }
   return true;
 }
 bool RestoreListing(const std::string& archive, const std::string& data,
@@ -284,7 +288,7 @@ bool RestoreListing(const std::string& archive, const std::string& data,
   const auto parent=Parent(archive);
   const auto base=archive.substr(parent.size());
   std::vector<rarturbo::MemberIndex> members;
-  const bool multi=data.compare(0,4,"RTI2")==0;
+  const bool multi=data.compare(0,4,"RTI2")==0 || data.compare(0,4,"RTI3")==0;
   if (multi)
   {
     auto record=rarturbo::ArchiveCodec::Decode(data,base);
@@ -303,8 +307,8 @@ bool RestoreListing(const std::string& archive, const std::string& data,
   for (const auto& m:members)
   {
     RARHeaderDataEx header{};
-    if (!MakeTurboHeader(m.name,m.index.Size(),header)) return false;
-    const auto& extents=m.index.Extents();
+    if (!MakeTurboHeader(m.name,m.index.Size(),header,m.directory)) return false;
+    const auto extents=m.marker?std::vector<rarturbo::Extent>{*m.marker}:m.index.Extents();
     for(size_t i=0;i<extents.size();++i)
     {
       const auto& e=extents[i];
@@ -317,7 +321,7 @@ bool RestoreListing(const std::string& archive, const std::string& data,
       if ((multi || i==0 || i+1==extents.size()) &&
           checked.insert(full.volume).second && !rarturbo::KodiVolumeBackend::Matches(full)) return false;
       candidate.Observe({full.volume,m.name,e.physical,e.length,e.volumeSize,
-                         m.index.Size(),i!=0,i+1<extents.size(),true,e.modified});
+                         m.index.Size(),i!=0,i+1<extents.size(),true,e.modified,false,false,false,m.directory});
     }
     restored.push_back(header);
   }
@@ -325,7 +329,7 @@ bool RestoreListing(const std::string& archive, const std::string& data,
   if (complete.size()!=members.size()) return false;
   candidate.AuthorizeCompleteListing();
   for (const auto& m:members)
-    if (!candidate.FinishMember(true,m.name,m.index.Size())) return false;
+    if (!m.marker && !candidate.FinishMember(true,m.name,m.index.Size())) return false;
   list=std::move(restored);
   collector=std::move(candidate);
   return true;
@@ -377,31 +381,41 @@ void SaveTurboListing(const std::string& archive,const std::vector<RARHeaderData
   {
     const auto& h=list[j];
     const auto& m=members[j];
-    if (h.Method!=0x30 || h.Flags & (RHDF_DIRECTORY|RHDF_ENCRYPTED|RHDF_SOLID) ||
-        h.RedirType!=FSREDIR_NONE || h.FileAttr & (h.HostOS==3 ? 0x0040000 : 16)) return;
+    const bool directory=(h.Flags & RHDF_DIRECTORY) || (h.FileAttr & (h.HostOS==3 ? 0x0040000 : 16));
+    if (h.Method!=0x30 || h.Flags & (RHDF_ENCRYPTED|RHDF_SOLID) ||
+        h.RedirType!=FSREDIR_NONE || directory!=m.directory) return;
     if (std::find(std::begin(h.FileNameW),std::end(h.FileNameW),wchar_t(0))==std::end(h.FileNameW))
       return;
     char member[MAX_PATH_LENGTH]={};
     if (WideToUtfSize(h.FileNameW)>sizeof(member)) return;
     WideToUtf(h.FileNameW,member,sizeof(member));
     const auto size=static_cast<int64_t>((uint64_t(h.UnpSizeHigh)<<32)|h.UnpSize);
-    if (m.name!=member || m.index.Size()!=size || !rarturbo::SafeUTF8Name(m.name)) return;
+    std::string normalized(member);
+    std::replace(normalized.begin(),normalized.end(),char(92),char(47));
+    if (m.name!=normalized || m.index.Size()!=size || !rarturbo::SafeMemberPath(m.name)) return;
     RARHeaderDataEx roundtrip{};
-    if (!MakeTurboHeader(m.name,size,roundtrip)) return;
+    if (!MakeTurboHeader(m.name,size,roundtrip,m.directory)) return;
     rarturbo::MemberIndex relative{m.name,rarturbo::VolumeIndex(true)};
-    const auto& extents=m.index.Extents();
+    const auto extents=m.marker?std::vector<rarturbo::Extent>{*m.marker}:m.index.Extents();
     for(size_t i=0;i<extents.size();++i)
     {
       const auto& e=extents[i];
       if (Parent(e.volume)!=parent) return;
       const auto name=e.volume.substr(parent.size());
-      if (!rarturbo::SafeUTF8Name(name,true) || !relative.index.Append(name,e.physical,e.length,e.volumeSize,
+      if (!rarturbo::SafeUTF8Name(name,true)) return;
+      if (m.marker)
+      {
+        relative.marker=e;
+        relative.marker->volume=name;
+        relative.directory=m.directory;
+      }
+      else if (!relative.index.Append(name,e.physical,e.length,e.volumeSize,
                         i!=0,i+1<extents.size(),e.modified)) return;
     }
     record.members.push_back(std::move(relative));
   }
   std::string data;
-  if (record.members.size()==1)
+  if (record.members.size()==1 && !rarturbo::ArchiveCodec::Hierarchical(record))
   {
     const auto& m=record.members.front();
     data=rarturbo::IndexCodec::Encode({record.archive,m.name,m.index});
@@ -519,3 +533,13 @@ with (root/"vfs.rar/resources/language/resource.language.en_gb/strings.po").open
         "Use a trusted read-only share, e.g. smb://server/index/. One folder per media tree.",
     ), 30031):
         f.write(f'\nmsgctxt "#{label}"\nmsgid "{message}"\nmsgstr ""\n')
+
+# Use an explicit 64-bit variadic argument on LLP64 (Windows) and LP64.
+for msg, args, corrected in (
+    ("Started seek to position %li with whence %i", "iFilePosition, iWhence", "static_cast<long long>(iFilePosition), iWhence"),
+    ("Seek to end size %li", "iFilePosition, ctx->m_size", "static_cast<long long>(iFilePosition)"),
+    ("Seek position %li higher as file position %li", "iFilePosition, ctx->m_size", "static_cast<long long>(iFilePosition), static_cast<long long>(ctx->m_size)"),
+    ("Seek on enrypted package with corrected size to %li and rest process with %li", "iFilePosition, iFilePositionRest", "static_cast<long long>(iFilePosition), static_cast<long long>(iFilePositionRest)"),
+    ("Seek by buffered file position to %li", "iFilePosition, ctx->m_fileposition", "static_cast<long long>(iFilePosition)"),
+):
+    replace("src/RarFile.cpp", msg+'", __func__, '+args, msg.replace("%li","%lld")+'", __func__, '+corrected)
