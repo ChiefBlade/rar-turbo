@@ -1,0 +1,19 @@
+WHAT RAR TURBO DOES
+
+RAR Turbo creates a small index of stored, eligible multi-volume RAR archives. Kodi can then seek directly to the right part of a video without extracting the entire archive. The original RAR handling is retained as a fallback.
+
+ONE KODI DEVICE
+
+1. Enable RAR Turbo in General and restart Kodi.
+2. Keep the normal compressed-archive settings according to your preferences.
+3. Leave both shared-index reading and publishing off if you do not have a central index server.
+4. To prepare indexes for your Kodi video library, use Indexing > Index now.
+5. Automatic indexing is optional. It defaults to off.
+
+Indexes are also created on eligible media access. They are stored in the add-on profile as .rti files. Do not copy or delete them unnecessarily.
+
+SHARED INDEXES
+
+If several Kodi devices access the same media, a trusted server can generate portable .rts indexes and clients can read them. Follow the Server and Clients sections. The devices still read the actual RAR media, not video from the index files.
+
+Leave Experimental read-ahead off unless you want to test it separately.

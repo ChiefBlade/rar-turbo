@@ -1,0 +1,19 @@
+RAR TURBO
+
+Original RAR add-on: spiff
+RAR Turbo development and testing: ChiefBlade
+AI-assisted development: OpenAI ChatGPT
+
+This experimental build extends the original Kodi RAR archive support. The original copyright notices and licenses are preserved.
+
+Original source:
+https://github.com/xbmc/vfs.rar
+
+RAR Turbo source:
+https://github.com/ChiefBlade/rar-turbo
+
+License: GPL-2.0-or-later.
+The bundled UnRAR library has its own accompanying license.
+This is a development build, not a claim of endorsement by Team Kodi.
+
+See What's new for the version history.

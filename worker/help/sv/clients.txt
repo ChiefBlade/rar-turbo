@@ -1,0 +1,23 @@
+KLIENTER MED LÄSRÄTTIGHET
+
+En klient kan använda index från servern och samtidigt läsa samma mediafiler via SMB.
+
+EXEMPEL
+
+Klientens mediasökvägar: smb://server/Movies/...
+Mediarot: smb://server/
+Delad indexmapp: smb://server/RarTurboIndex/
+
+1. Aktivera RAR Turbo.
+2. Öppna Delade index (läsning).
+3. Aktivera Läs delade index.
+4. Ange mediaroten som matchar KLIENTENS bibliotekssökvägar, utan inloggningsuppgifter.
+5. Ange serverns utdelade indexmapp. Klienten behöver läsrättighet.
+6. Låt publicering och automatisk indexering vara avstängda om enheten inte avsiktligt används som server.
+7. Starta om Kodi.
+
+Roten på varje klient måste ta bort samma logiska sökvägsprefix som på servern. Den återstående relativa mediasökvägen identifierar arkivet. Det gäller även om klienten använder en annan nätverksadress (exempelvis via VPN). De faktiska relativa sökvägarna måste fortfarande stämma.
+
+Vid en lokal cachemiss försöker läsaren använda kompatibla delade index och kan skapa en lokal .rti-cache. Det är normalt. Om index saknas, är inkompatibelt eller har blivit inaktuellt finns vanlig RAR-hantering kvar.
+
+Den delade mappen innehåller index, inte själva filmen. Klienten behöver fortfarande tillgång till RAR-volymerna.

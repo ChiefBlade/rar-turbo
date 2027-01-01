@@ -1,0 +1,19 @@
+RAR TURBO
+
+Ursprungligt RAR-tillägg: spiff
+RAR Turbo-utveckling och testning: ChiefBlade
+AI-assisterad utveckling: OpenAI ChatGPT
+
+Detta utvecklingsbygge vidareutvecklar Kodis ursprungliga RAR-stöd. Ursprunglig upphovsinformation och licenser är bevarade.
+
+Ursprunglig källkod:
+https://github.com/xbmc/vfs.rar
+
+RAR Turbo-källkod:
+https://github.com/ChiefBlade/rar-turbo
+
+Licens: GPL-2.0-or-later.
+Det medföljande UnRAR-biblioteket har sin egen bifogade licens.
+Detta är ett utvecklingsbygge, inte ett påstående om officiellt stöd från Team Kodi.
+
+Se Nyheter för versionshistorik.

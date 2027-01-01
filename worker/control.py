@@ -14,12 +14,12 @@ STATE_FILE = "preindex-state-v1.json"
 LOCK = "audit-manual.lock"
 ACTIONS = ("start", "verify", "cancel")
 INTERVALS = range(1,169)
-VERSION = "22.0.5.19"
-ENGINE = "22.0.5.18"  # same native/index validators (.19 only changes Python/service UI)
+VERSION = "22.0.5.20"
+ENGINE = "22.0.5.18"  # same native/index validators (.19/.20 only change Python/service UI)
 
 
 def engine_version(version):
-    return ENGINE if version in (ENGINE, VERSION) else str(version)
+    return ENGINE if version in (ENGINE, "22.0.5.19", VERSION) else str(version)
 
 
 def read(folder, name):

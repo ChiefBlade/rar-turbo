@@ -14,11 +14,13 @@ from engine import discover, run
 from exclusions import read_exclusions, save_exclusions
 from publisher import Publisher
 from retry import RetryJournal
+from ui_text import language,tr,result_label
 
 
 class Scheduler:
     def __init__(self,native):
         self.native=native
+        self.lang=language(xbmc)
         self.id=native.getAddonInfo("id")
         self.version=native.getAddonInfo("version")
         self.folder=xbmcvfs.translatePath(native.getAddonInfo("profile"))
@@ -60,12 +62,20 @@ class Scheduler:
         try: return self.flag("automatic")
         except Exception: return False
 
-    def idle(self):
+    def not_busy(self):
+        # Playback and library scans gate all media work. Pointer movement,
+        # settings dialogs and menu navigation must not pause an active pass.
+        try:
+            return (not self.player.isPlaying() and
+                    not xbmc.getCondVisibility("Library.IsScanningVideo"))
+        except Exception: return False
+
+    def can_start(self,manual):
+        if not self.not_busy(): return False
+        if manual: return True
         try:
             wait=max(0,min(120,self.number("idle_delay")))
-            return (not self.player.isPlaying() and
-                    not xbmc.getCondVisibility("Library.IsScanningVideo") and
-                    xbmc.getGlobalIdleTime()>=wait)
+            return xbmc.getGlobalIdleTime()>=wait
         except Exception: return False
 
     def persist(self):
@@ -108,7 +118,7 @@ class Scheduler:
 
     def ready(self):
         while self.active():
-            if self.idle():
+            if self.not_busy():
                 self.set_phase("running")
                 return True
             self.close_progress()
@@ -128,7 +138,7 @@ class Scheduler:
 
     def publisher_active(self):
         # Do not publish under an outdated configuration or while Kodi is busy.
-        return self.active() and self.idle() and self.config()==self.publish_config
+        return self.active() and self.not_busy() and self.config()==self.publish_config
 
     def progress(self,stats):
         self.state["counts"]=dict(stats)
@@ -136,12 +146,12 @@ class Scheduler:
         if now-self.last_save>=5: self.persist()
         if now-self.last_ui<0.7: return
         self.last_ui=now
-        if not self.flag("show_progress") or not self.idle():
+        if not self.flag("show_progress") or not self.not_busy():
             self.close_progress()
             return
         try:
             total=max(stats["total"],1)
-            message="Checked {checked}/{total} | New {created} | Updated {updated}".format(**stats)
+            message=tr(self.lang,"Checked {checked}/{total} | New {created} | Updated {updated}","Kontrollerade {checked}/{total} | Nya {created} | Uppdaterade {updated}").format(**stats)
             if self.dialog is None:
                 self.dialog=xbmcgui.DialogProgressBG()
                 self.dialog.create("RAR Turbo",message)
@@ -193,7 +203,7 @@ class Scheduler:
             xbmc.log("RAR Turbo preindex: "+json.dumps({k:self.state[k] for k in
                 ("mode","trigger","result","counts","publication","seconds")},separators=(",",":")),xbmc.LOGINFO)
             if self.job_type=="manual" and not self.monitor.abortRequested():
-                try: xbmcgui.Dialog().notification("RAR Turbo","Indexing "+status+". Open Indexing status for details.")
+                try: xbmcgui.Dialog().notification("RAR Turbo",result_label(self.lang,status)+". "+tr(self.lang,"Open Indexing status for details.","Öppna Indexeringsstatus för detaljer."))
                 except Exception: pass
 
     def main(self):
@@ -208,14 +218,15 @@ class Scheduler:
                 now=time.time()
                 due=self.auto() and now>=deadline(self.state,self.number("interval_hours"),now)
                 if (request or due) and self.allowed():
-                    if self.idle():
+                    if self.can_start(request is not None):
                         try:
                             with run_lock(self.folder):
                                 # Re-read request after acquiring the Audit lock.
                                 latest=pending(self.folder,self.state.get("last_command"))
                                 if latest and latest["action"]=="cancel": continue
                                 now=time.time()
-                                if latest or (self.auto() and now>=deadline(self.state,self.number("interval_hours"),now)):
+                                if (self.allowed() and self.can_start(latest is not None) and
+                                        (latest or (self.auto() and now>=deadline(self.state,self.number("interval_hours"),now)))):
                                     self.pass_once(latest)
                         except OSError:
                             self.set_phase("waiting for audit")

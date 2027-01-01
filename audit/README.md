@@ -1,12 +1,12 @@
-# RAR Turbo – Index Audit 0.5.0
+# RAR Turbo – Index Audit 0.5.1
 
 Manual development/diagnostic add-on for the Windows server's Kodi 22 Hybrid
-RAR Turbo 22.0.5.17. Same add-on ID as Audit 0.1.0; install as an update.
-Understands RTI1, RTI2 and hierarchical RTI3 from native .18/.19. The four index helpers match that Hybrid package; record2.py is the shared decoder.
+RAR Turbo 22.0.5.20. Same add-on ID as Audit 0.1.0; install as an update.
+Understands RTI1, RTI2 and hierarchical RTI3 from native .18/.19/.20. The four index helpers match that Hybrid package; record2.py is the shared decoder.
 
 ## Run
 
-1. Turn off **Enable background preindexing** in the native RAR Turbo
+1. Turn off **Automatic indexing** in the native RAR Turbo
    settings, keep RAR Turbo enabled, and restart Kodi. Disable the older
    separate preindex service and stock RAR VFS if installed/enabled.
    Leave **Publish shared indexes** enabled with the actual publishing
@@ -46,13 +46,13 @@ Understands RTI1, RTI2 and hierarchical RTI3 from native .18/.19. The four index
 - Physical RAR1.5–4.x header reader handles old and partNN names with
   bounded CRC-checked header reads and seeks over packed payload. It reports
   RAR5/SFX/encrypted/unsupported/broken layouts rather than claiming a native
-  rejection reason. No payload extraction or CRC verification.
+  rejection reason. No extraction or full payload CRC verification. The special legacy stored-size case may read a bounded final-volume portion for CRC corroboration.
 - Group signatures use structural features (host OS, unpack version, stored
   method, flags, size relation, split/numbering/CRC clues). One bounded
   representative per group and a compact record for each inspected archive.
   No raw archive URLs or passwords in output; basenames/library member names
   remain personal media inventory metadata.
-- Report schema 2 retains the schema-1 coverage keys: totals, exceptions,
+- Report schema 3 retains earlier coverage keys: totals, exceptions,
   short/sample findings and historical retry entries. New fields include
   before/after counts, deltas, per-target results, timing, publication counts,
   and grouped header patterns. After counts refresh selected roots only;
@@ -64,14 +64,14 @@ Understands RTI1, RTI2 and hierarchical RTI3 from native .18/.19. The four index
 ## Offline validation
 
 Run `python test_audit.py` from this folder. Uses synthetic RAR archives,
-a VFS-shaped adapter that asserts no generated payload bytes are read,
+a VFS-shaped adapter for bounded physical diagnostics,
 actual index/publisher helpers, simulated retry recovery/cancellation, and
 optional previously generated synthetic native regression fixtures.
 No Kodi runtime or Windows SMB environment is emulated in full.
 
 ## Package
 
-Run `python package.py /absolute/path/script.rarturbo.audit-0.5.0.zip`.
+Run `python package.py /absolute/path/script.rarturbo.audit-0.5.1.zip`.
 
-## .19 scheduler compatibility
-Disable Automatic indexing before targeted Audit runs. The shared audit-manual.lock also prevents overlap with manual scheduler commands. Exclusions from .18 remain valid for the byte-identical .19 native engine, after checking volume metadata. Tail CRC corroboration uses header CRC claims and a bounded final-volume read and never creates an index.
+## .19/.20 scheduler compatibility
+Disable Automatic indexing before targeted Audit runs. The shared audit-manual.lock also prevents overlap with manual scheduler commands. Exclusions from .18 remain valid for the byte-identical .19/.20 native engine, after checking volume metadata. Tail CRC corroboration uses header CRC claims and a bounded final-volume read and never creates an index.

@@ -1,57 +1,71 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Kodi settings action: enqueue a command; never index on the script thread."""
-import datetime
+"""Kodi settings actions: request a pass or show read-only information."""
 import os
 import sys
+import time
+from pathlib import Path
 sys.path.insert(0,os.path.join(os.path.dirname(__file__),"rarturbo_preindex"))
+import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcvfs
-from control import PREFIX, STATE_FILE, read, pending, command, deadline
-import time
+from control import PREFIX, STATE_FILE, read, pending, command
+from ui_text import language,tr
+from status_view import render
+
+GUIDE=(
+    ("quickstart","Quick start","Kom igång"),
+    ("server","Server publishing shared indexes","Server som publicerar delade index"),
+    ("clients","Clients using shared indexes","Klienter som använder delade index"),
+    ("indexing","Indexing and scheduling","Indexering och schemaläggning"),
+    ("statistics","Statistics and archive types","Statistik och arkivtyper"),
+    ("troubleshooting","Troubleshooting and settings","Felsökning och inställningar"),
+)
+
+
+def article(ui,lang,key,heading):
+    base=Path(__file__).resolve().parent/"resources"/"help"
+    target=base/lang/(key+".txt")
+    if not target.is_file(): target=base/"en"/(key+".txt")
+    ui.textviewer(heading,target.read_text(encoding="utf-8"))
 
 
 def main():
     if len(sys.argv)!=3 or sys.argv[1] not in ("vfs.rar.turbo","vfs.rar"): return
     native=xbmcaddon.Addon(sys.argv[1])
-    folder=xbmcvfs.translatePath(native.getAddonInfo("profile"))
-    if not folder or not os.path.isabs(folder): return
     action=sys.argv[2]
     ui=xbmcgui.Dialog()
+    lang=language(xbmc)
+    def t(en,sv): return tr(lang,en,sv)
+    if action=="help":
+        while True:
+            choices=[t(en,sv) for _,en,sv in GUIDE]
+            select=ui.select(t("RAR Turbo - User guide","RAR Turbo - Användarguide"),choices)
+            if not 0<=select<len(GUIDE): return
+            article(ui,lang,GUIDE[select][0],choices[select])
+    if action in ("credits","changelog"):
+        title=t("Credits and version","Credits och version") if action=="credits" else t("What's new","Nyheter")
+        article(ui,lang,action,"RAR Turbo - "+title+" ("+native.getAddonInfo("version")+")")
+        return
+    folder=xbmcvfs.translatePath(native.getAddonInfo("profile"))
+    if not folder or not os.path.isabs(folder): return
     if action in ("start","verify","cancel"):
         command(folder,action)
-        ui.notification("RAR Turbo", "Stop requested" if action=="cancel" else
-                        "Indexing requested. Starts when Kodi is idle.")
+        ui.notification("RAR Turbo", t("Stop requested","Avbrott begärt") if action=="cancel" else
+                        t("Indexing requested. Starts when playback and scans are inactive.",
+                          "Indexering begärd. Startar när uppspelning och skanning inte pågår."))
         return
-    if action!="status": return
+    if action not in ("status","details"): return
     state=read(folder,STATE_FILE)
     queued=pending(folder,state.get("last_command"))
     auto=native.getSettingBool(PREFIX+"automatic")
     hours=native.getSettingInt(PREFIX+"interval_hours")
-    msg=["Status: "+state.get("phase","not run yet"),
-         "Automatic indexing: "+("on" if auto else "off")]
-    if queued: msg.append("Pending command: "+queued["action"])
-    if state.get("result"): msg.append("Last result: "+state["result"])
-    if auto:
-        due=deadline(state,hours,time.time())
-        msg.append("Next automatic due: "+datetime.datetime.fromtimestamp(due).strftime("%Y-%m-%d %H:%M"))
-    c=state.get("counts") or {}
-    if c:
-        msg+=["Checked: %d / %d"%(c.get("checked",0),c.get("total",0)),
-              "New: %d. Updated: %d. Attempted: %d."%(c.get("created",0),c.get("updated",0),c.get("attempted",0)),
-              "Existing (not revalidated): %d. Endpoints checked: %d."%(c.get("existing_unchecked",0),c.get("endpoint_unchanged",0)),
-              "Subtitle references: %d. Compressed: %d. Single-volume: %d. Tail CRC match: %d."%
-              (c.get("subtitle_references",0),c.get("excluded_compressed",0),c.get("excluded_single_volume",0),c.get("excluded_stored_tail_crc_match",0)),
-              "No index: %d. Empty/failed: %d. Unconfirmed: %d."%(c.get("no_matching_record",0),c.get("empty_or_failed",0),c.get("unconfirmed",0)),
-              "Deferred: %d. Unknown: %d."%(c.get("deferred",0),c.get("unknown",0))]
-    if state.get("publication"):
-        p=state["publication"]
-        msg.append("Shared: published=%d, identical=%d, not published=%d."%(p["published"],p["identical"],p["not_published"]))
-    if state.get("seconds") is not None: msg.append("Last pass duration: %.1f s"%state["seconds"])
-    ui.ok("RAR Turbo - Indexing status","\n".join(msg))
+    title=(t("Detailed indexing status","Detaljerad indexeringsstatus") if action=="details" else
+           t("Indexing status","Indexeringsstatus"))
+    ui.textviewer("RAR Turbo - "+title,render(state,queued,auto,hours,time.time(),lang,action=="details"))
 
 
 if __name__=="__main__":
     try: main()
     except Exception:
-        xbmcgui.Dialog().notification("RAR Turbo","Indexing command failed")
+        xbmcgui.Dialog().notification("RAR Turbo",tr(language(xbmc),"Indexing command failed","Indexeringskommandot misslyckades"))

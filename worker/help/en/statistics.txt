@@ -1,0 +1,26 @@
+STATUS AND ARCHIVE TYPES
+
+Indexing status gives a short overview of the last or current pass. Detailed indexing status shows the individual categories, attempts and publication results.
+
+Existing, not revalidated
+An index file was present. A fast pass does not prove that the file is valid or that the media is unchanged.
+
+Existing, metadata checked
+The index record and the required volume metadata were checked. This does not read or verify all video bytes.
+
+New / Updated
+Indexes observed after a listing attempt. Shared publication has separate counts.
+
+Subtitle references
+Kodi library entries referring only to subtitle files within an archive. This is a library observation, not proof the physical archive contains no video.
+
+Compressed / Single-volume
+Known archives currently outside the multi-volume Stored Turbo indexing path. Kodi can still use its usual RAR handling according to its settings.
+
+Stored tail CRC match
+A narrowly bounded diagnostic of an old Stored archive size mismatch. Earlier declared per-volume CRCs and the logical prefix of the final volume give a matching final CRC. This is NOT a full payload integrity check or a created index. Normal RAR fallback remains in use.
+
+Deferred / Unknown
+Recent unsuccessful attempts can be delayed; unknown observations cannot be established safely. Changed source metadata triggers reassessment of known classifications. No-match cooldown is normally 24 hours; empty/failed/unconfirmed attempts normally 15 minutes.
+
+Attempt counters can overlap classifications. The native reader validates before using an index. Do not clear the whole cache just because some archives are unindexed.

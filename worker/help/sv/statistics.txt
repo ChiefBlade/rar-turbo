@@ -1,0 +1,26 @@
+STATUS OCH ARKIVTYPER
+
+Indexeringsstatus visar en kort sammanfattning av den senaste eller pågående körningen. Detaljerad indexeringsstatus visar enskilda kategorier, försök och resultat av publicering.
+
+Befintliga, ej omkontrollerade
+En indexfil fanns. En snabb körning bevisar inte att filen är giltig eller att media är oförändrat.
+
+Befintliga, metadata kontrollerade
+Indexposten och nödvändiga volymmetadata har kontrollerats. Det innebär inte att alla videobyten lästs eller verifierats.
+
+Nya / Uppdaterade
+Index som observerats efter ett listningsförsök. Delad publicering har egna räknare.
+
+Undertextreferenser
+Kodi-biblioteksposter som endast hänvisar till undertextfiler i ett arkiv. Det är en observation av biblioteket, inte ett bevis för att det fysiska arkivet saknar video.
+
+Komprimerade / Enkelvolymsarkiv
+Kända arkiv utanför Turbos aktuella indexeringsväg för okomprimerade flervolymsarkiv. Kodi kan fortfarande använda sin vanliga RAR-hantering enligt inställningarna.
+
+Matchande CRC vid storleksavvikelse
+En begränsad diagnos av ett äldre okomprimerat arkiv med storleksavvikelse. Tidigare volymers deklarerade CRC-värden och den logiska delen av sista volymen ger matchande slut-CRC. Det är INTE ett heltäckande integritetstest eller ett skapat index. Vanlig RAR-hantering används fortsatt.
+
+Uppskjutna / Okända
+Nyligen misslyckade försök kan skjutas upp; okända observationer kan inte fastställas säkert. Ändrade mediametadata leder till ny bedömning av kända klassificeringar. Normalt väntar man 24 timmar vid saknat index och 15 minuter vid tomma, misslyckade eller obekräftade försök.
+
+Försöksräknare kan överlappa klassificeringar. Läsaren validerar före användning av index. Radera inte hela cachen bara för att några arkiv är oindexerade.

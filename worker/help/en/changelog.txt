@@ -1,0 +1,24 @@
+22.0.5.20
+- Manual start no longer waits for idle delay. Mouse movement and navigation no longer pause ongoing indexing.
+- Playback and library scans still pause work.
+- Separate summary and detailed status in Kodi's large text viewer.
+- Reviewed settings labels and help in English and Swedish.
+- In-addon Help & About, version history and credits.
+- Native engine and index formats unchanged from .18.
+
+22.0.5.19
+- Opt-in automatic indexing, selectable interval and Index now.
+- Fast incremental pass and optional broader metadata check.
+- Cancel, status and shared lock with Index Audit.
+- Preserved known exclusions; bounded stored-tail CRC diagnosis.
+
+22.0.5.18
+- Hierarchical archive listing support (RTI3).
+- Directory and empty-entry metadata.
+- Classified known exceptions in Audit; corrected Windows 64-bit seek logging.
+
+22.0.5.17
+- Complete multi-member listings (RTI2), stored sidecars and Unicode member support.
+- Preserved previous RTI1 support and safe fallback.
+
+Earlier development builds progressively added support for legacy stored-size variants, portable shared indexes and integrated preindexing.

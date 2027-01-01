@@ -314,7 +314,7 @@ def main():
         player=xbmc.Player()
         def safe():
             return (ready() and native.getSettingBool("rarturbo_enabled") and
-                    not native.getSettingBool("rarturbo_preindex_automatic" if version=="22.0.5.19" else "rarturbo_preindex_enabled") and
+                    not native.getSettingBool("rarturbo_preindex_automatic" if version in ("22.0.5.19","22.0.5.20") else "rarturbo_preindex_enabled") and
                     xbmc.getCondVisibility("System.AddonIsEnabled(vfs.rar.turbo)") and
                     not xbmc.getCondVisibility("System.AddonIsEnabled(vfs.rar)") and
                     not xbmc.getCondVisibility("System.AddonIsEnabled(service.rarturbo.preindex)") and
@@ -397,7 +397,7 @@ def main():
                       and (library_exclusion(roots[r]) or classifications.get(r))]
             excluded_set=set(excluded)
             unresolved=[r for r in remaining if r not in excluded_set]
-            result={"schema":3,"audit_version":"0.5.0","native_version":version,"mode":mode,
+            result={"schema":3,"audit_version":"0.5.1","native_version":version,"mode":mode,
                     "force_retry":force,"intentional_exclusions":len(excluded),
                     "skipped_known_exclusions":len(skipped) if mode!="audit" else 0,
                     "unresolved_targets":len(unresolved) if mode!="audit" else None,

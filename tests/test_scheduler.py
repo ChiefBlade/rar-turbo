@@ -38,6 +38,8 @@ def test_core():
     assert control.deadline({"finished":1000},1,200)==200
     assert control.engine_version(".20")==".20"
     assert control.engine_version("22.0.5.19")=="22.0.5.18"
+    assert control.engine_version("22.0.5.20")=="22.0.5.18"
+    assert control.engine_version("22.0.5.21")=="22.0.5.21"
     assert control.interval(168)==168 and control.interval(2)==2 and control.interval(169)==24
     with tempfile.TemporaryDirectory() as td:
         cmd=control.command(td,"start")
@@ -52,7 +54,8 @@ def test_core():
         fp="a"*64; aid="b"*64
         exclusions.save_exclusions(td,"22.0.5.18",{aid:{"kind":"compressed","fingerprint":fp}})
         assert exclusions.read_exclusions(td,"22.0.5.19")[aid]["fingerprint"]==fp
-        assert not exclusions.read_exclusions(td,"22.0.5.20")
+        assert exclusions.read_exclusions(td,"22.0.5.20")[aid]["fingerprint"]==fp
+        assert not exclusions.read_exclusions(td,"22.0.5.21")
         roots=engine.discover(rpc,lambda:True)
         assert len(roots)==2 and roots[root("/media/a.rar")] and not roots[root("/media/b.rar")]
         probe=CacheProbe(td)

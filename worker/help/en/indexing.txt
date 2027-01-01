@@ -1,0 +1,22 @@
+INDEXING AND SCHEDULING
+
+Index now
+Runs a single fast incremental pass, even when automatic indexing is off. Existing nonempty local index files are observed without revalidation. Missing indexes may be created; missing or older shared copies may be published. Starts when Kodi is not playing or scanning its library.
+
+Check existing indexes
+A slower one-off pass checks index records and matching volume metadata in addition to processing missing records. RTI1 checks first/last volume metadata; RTI2 and RTI3 check all volumes. It is not a full CRC test of the media. Native playback has its own validation.
+
+Automatic indexing
+Off by default. Choose an interval from 1 to 168 hours (default: 24). A first or due run waits until automatic start idle delay is reached. The interval is measured after completed/canceled passes; failed or interrupted runs may retry after 15 minutes. Kodi must be running; it will not be woken from shutdown.
+
+Check existing indexes automatically
+Uses the slower metadata check in scheduled passes. Enable only if preferred.
+
+Idle delay before automatic start
+Only applies to the automatic start. Manual passes start without this extra delay. Mouse movements and menu navigation do not pause a running pass.
+
+Safety
+All passes pause while local Kodi plays media or scans the library. Remote clients playing over SMB are not detected by the server. Cancel stops after the current indivisible VFS operation; completed indexes are kept. Indexing and Index Audit cannot run simultaneously.
+
+Index Audit
+An optional separate diagnostic add-on. Turn automatic indexing off and finish/cancel any manual pass before targeted Audit. Use it for detailed exceptions and force-retry classifications, not for routine indexing.

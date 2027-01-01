@@ -1,0 +1,19 @@
+VAD RAR TURBO GÖR
+
+RAR Turbo skapar ett litet index för lämpliga, okomprimerade RAR-arkiv med flera volymer. Kodi kan då söka direkt till rätt del av videon utan att packa upp hela arkivet. Den ursprungliga RAR-hanteringen finns kvar som reservlösning.
+
+EN KODI-ENHET
+
+1. Aktivera RAR Turbo under Allmänt och starta om Kodi.
+2. Behåll de vanliga inställningarna för komprimerade arkiv enligt dina önskemål.
+3. Låt både läsning och publicering av delade index vara avstängda om du saknar en central indexserver.
+4. För att förbereda index för Kodi-videobiblioteket, välj Indexering > Indexera nu.
+5. Automatisk indexering är valfri och avstängd som standard.
+
+Index kan även skapas när lämpliga arkiv öppnas. De sparas som .rti-filer i tilläggets profil. Kopiera eller radera dem inte i onödan.
+
+DELADE INDEX
+
+Om flera Kodi-enheter använder samma media kan en betrodd server skapa portabla .rts-index som klienterna läser. Följ avsnitten Server och Klienter. Enheterna läser fortfarande videon från själva RAR-arkiven, inte från indexfilerna.
+
+Låt experimentell förhandsläsning vara avstängd om du inte vill testa den separat.

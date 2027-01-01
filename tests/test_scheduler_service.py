@@ -21,7 +21,7 @@ class Native:
         self.values={"rarturbo_enabled":True,"rarturbo_preindex_automatic":False,
                      "rarturbo_preindex_interval_hours":24,"rarturbo_preindex_idle_delay":15,
                      "rarturbo_preindex_publish_shared":False,"rarturbo_preindex_show_progress":False}
-    def getAddonInfo(self,k): return {"id":"vfs.rar.turbo","profile":self.folder,"version":"22.0.5.19"}[k]
+    def getAddonInfo(self,k): return {"id":"vfs.rar.turbo","profile":self.folder,"version":"22.0.5.20"}[k]
     def getSettingBool(self,k): return self.values.get(k,False)
     def getSettingInt(self,k): return self.values[k]
     def getSettingString(self,k): return ""
@@ -102,7 +102,39 @@ def test_cancel_pause_conflict():
         sched=service.Scheduler(native); sched.main()
         assert control.read(td,control.STATE_FILE)["result"]=="complete"
 
+def test_idle_behavior():
+    original=xbmc.getGlobalIdleTime
+    try:
+        xbmc.getGlobalIdleTime=lambda:0
+        with tempfile.TemporaryDirectory() as td:
+            native=Native(td)
+            control.command(td,"start")
+            sched=service.Scheduler(native); sched.main()
+            assert control.read(td,control.STATE_FILE)["result"]=="complete"
+        with tempfile.TemporaryDirectory() as td:
+            native=Native(td); native.values["rarturbo_preindex_automatic"]=True
+            sched=service.Scheduler(native); sched.main()
+            assert control.read(td,control.STATE_FILE)["phase"]=="queued"
+            xbmc.getGlobalIdleTime=lambda:60
+            sched=service.Scheduler(native); sched.main()
+            assert control.read(td,control.STATE_FILE)["result"]=="complete"
+        with tempfile.TemporaryDirectory() as td:
+            native=Native(td); sched=service.Scheduler(native)
+            sched.job_type="manual"; sched.mode="incremental"
+            sched.publish_config=sched.config()
+            xbmc.getGlobalIdleTime=lambda:0
+            assert sched.ready() and sched.publisher_active()
+            visibility["Library.IsScanningVideo"]=True
+            assert not sched.can_start(True) and not sched.publisher_active()
+            sched.monitor.on_wait=lambda:visibility.update({"Library.IsScanningVideo":False})
+            assert sched.ready() and sched.publisher_active()
+    finally:
+        xbmc.getGlobalIdleTime=original
+        visibility["Library.IsScanningVideo"]=False
+
+
 test_manual_off()
 test_auto_and_verify()
 test_cancel_pause_conflict()
+test_idle_behavior()
 print("Kodi scheduler simulation: manual while off, interval, verify, pause, cancel, provider and Audit lock passed")

@@ -1,0 +1,23 @@
+EN BETRODD SERVER
+
+Kör Indexera nu eller automatisk indexering på en Kodi-installation som kommer åt det delade mediebiblioteket. Publiceraren behöver skrivrättighet i sin lokala utdatamapp; klienterna behöver bara läsrättighet.
+
+EXEMPEL
+
+Bibliotekets mediasökvägar: smb://server/Movies/...
+Serverns mediarot för publicering: smb://server/
+Lokal utdatamapp: C:\RarTurboIndex
+Utdelad mapp till klienterna: smb://server/RarTurboIndex/
+
+1. Aktivera RAR Turbo och starta om Kodi.
+2. Öppna Delade index (publicering).
+3. Aktivera Publicera delade index.
+4. Ange mediaroten som matchar bibliotekets sökvägar, utan inloggningsuppgifter.
+5. Ange en befintlig skrivbar LOKAL mapp (inte en SMB-adress). Dela ut den med läsrättighet till klienterna.
+6. Välj Indexering > Indexera nu. Kontrollera sedan Indexeringsstatus.
+
+Publiceraren kontrollerar volymernas aktuella metadata innan nya eller ändrade delade index skrivs. Den identifierar arkivet genom sökvägen relativt den angivna mediaroten.
+
+Använd en utdatamapp per mediaträd. Behåll tidigare index vid uppgraderingar. Låt bara en server publicera index för varje mediaträd. Om serverns bibliotek använder lokala sökvägar i stället för SMB ska det faktiska lokala sökvägsprefixet anges konsekvent.
+
+Valfritt: aktivera Automatisk indexering, välj intervall och låt den långsammare Kontrollera befintliga index automatiskt vara av om du inte önskar schemalagd metadatakontroll.

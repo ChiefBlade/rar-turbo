@@ -1,0 +1,24 @@
+22.0.5.20
+- Manuell start väntar inte längre på inaktivitetsfördröjning. Musrörelser och menynavigering pausar inte pågående indexering.
+- Uppspelning och biblioteksskanning pausar fortfarande arbetet.
+- Separat sammanfattning och detaljerad status i Kodis större textvisare.
+- Granskade inställningsnamn och hjälptexter på svenska och engelska.
+- Hjälp och Om, versionshistorik och credits i tillägget.
+- Oförändrad native-motor och indexformat jämfört med .18.
+
+22.0.5.19
+- Valfri automatisk indexering, valbart intervall och Indexera nu.
+- Snabb inkrementell körning och valfri mer omfattande metadatakontroll.
+- Avbryt, status och gemensam låsning med Index Audit.
+- Bevarade kända undantag; begränsad CRC-diagnos av storleksavvikelse.
+
+22.0.5.18
+- Stöd för hierarkisk arkivlistning (RTI3).
+- Metadata för kataloger och tomma poster.
+- Klassificering av kända undantag i Audit; korrigerad loggning av 64-bitars filpositioner i Windows.
+
+22.0.5.17
+- Komplett listning av flera arkivmedlemmar (RTI2), okomprimerade sidofiler och Unicode-stöd för arkivmedlemmar.
+- Tidigare RTI1-stöd och säker reservhantering bevaras.
+
+Tidigare utvecklingsversioner lade stegvis till stöd för äldre storleksvarianter, portabla delade index och integrerad förindexering.

@@ -1,7 +1,7 @@
-# RAR Turbo 22.0.5.19 – scheduled indexing
+# RAR Turbo 22.0.5.20 – indexing and usability
 Native engine and RTI1/RTI2/RTI3 codecs are unchanged from Windows .18.
 The Windows release can be reproduced from the pinned, SHA-256 verified .18 Hybrid
-with scripts/repack-windows19.py. CI can also assemble from the exact pinned
+with scripts/repack-windows20.py. CI can also assemble from the exact pinned
 native/assembly inputs using scripts/package-legacy-size-hybrid.py.
 
 ## Preindex
@@ -9,8 +9,9 @@ native/assembly inputs using scripts/package-legacy-size-hybrid.py.
 - Interval 1–168 hours (default 24), relative to the last completed/canceled run.
   If not yet run or due, start while Kodi is idle. No wake-up of a stopped Kodi.
   Failed/interrupted passes retry after 15 min if automatic indexing remains enabled.
-- Index now queues an incremental pass even with automatic off. Starts when idle,
-  pauses while local Kodi plays or scans, honors idle delay. Cancel stops after
+- Index now queues an incremental pass even with automatic off. Starts without idle delay when local playback and video library scans are inactive.
+  Idle delay gates only the initial automatic start; menu navigation, pointer movement,
+  and settings dialogs no longer pause ongoing indexing. Playback and library scans still pause it. Cancel stops after
   the current non-interruptible VFS operation; previously completed files remain.
   An interrupted manual pass is not automatically resumed unless automatic mode is on.
 - Default fast pass is based on local index-file existence/size, not source validation.
@@ -32,5 +33,10 @@ native/assembly inputs using scripts/package-legacy-size-hybrid.py.
   separate legacy service off. Local Kodi activity only; other devices playing
   over SMB are not detected. Client automatic settings are off by default.
 
-Audit 0.5.0 supports the same lock, classifications and native engine namespace.
+Audit 0.5.1 supports the same lock, classifications and native engine namespace.
 No full library media rescan or existing index deletion is required.
+
+## User interface
+- English and Swedish labels and setting help, scrollable status summary and separate detailed statistics.
+- In-addon Help & About with bilingual user guide, changelog, original author spiff, ChiefBlade and AI assistance from OpenAI ChatGPT.
+- No native engine changes; existing .18/.19 indexes, settings and classification journal remain compatible.

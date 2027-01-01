@@ -227,11 +227,11 @@ class Tests(unittest.TestCase):
         (native_profile/"rarturbo-index").mkdir()
         probe=CacheProbe(str(native_profile/"rarturbo-index"))
         self.v.on_list=lambda path:([],["movie.bin"])
-        settings={"rarturbo_enabled":True,"rarturbo_preindex_enabled":False,
+        settings={"rarturbo_enabled":True,"rarturbo_preindex_automatic":False,
                   "rarturbo_preindex_publish_shared":True,
                   "rarturbo_preindex_publish_media":self.media,
                   "rarturbo_preindex_publish_folder":str(self.shared)}
-        addon=types.SimpleNamespace(getAddonInfo=lambda k:{"profile":str(native_profile),"version":"22.0.5.16"}[k],
+        addon=types.SimpleNamespace(getAddonInfo=lambda k:{"profile":str(native_profile),"version":"22.0.5.20"}[k],
                                     getSettingBool=lambda k:settings.get(k,False),
                                     getSettingString=lambda k:settings.get(k,""))
         def rpc(q):
@@ -260,14 +260,16 @@ class Tests(unittest.TestCase):
         files=list(self.path.glob("RAR-Turbo-Audit-*.json"))
         self.assertEqual(len(files),1,messages)
         report=json.loads(files[0].read_text())
-        self.assertEqual(report["schema"],2)
+        self.assertEqual(report["schema"],3)
+        self.assertEqual(report["audit_version"],"0.5.1")
+        self.assertEqual(report["native_version"],"22.0.5.20")
         self.assertEqual(report["before_counts"]["local_valid"],0)
         self.assertEqual(report["counts"]["local_valid"],1)
         self.assertEqual(report["counts"]["shared_valid"],1)
         self.assertEqual(report["remaining_targets"],0)
         self.assertTrue(report["complete"])
         self.assertEqual(report["targeted"]["diagnosis"]["diagnosed"],0)
-        self.assertEqual(settings["rarturbo_preindex_enabled"],False)
+        self.assertEqual(settings["rarturbo_preindex_automatic"],False)
 
     def test_old_fixtures_optional(self):
         fixtures=Path("/tmp/rar16")

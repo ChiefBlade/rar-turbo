@@ -1,0 +1,23 @@
+READ-ONLY CLIENTS
+
+A client can use the indexes created by the server while still accessing the same media files over SMB.
+
+EXAMPLE
+
+Client's library media paths: smb://server/Movies/...
+Media root: smb://server/
+Shared index folder: smb://server/RarTurboIndex/
+
+1. Enable RAR Turbo.
+2. Open Shared indexes (read).
+3. Enable Read shared indexes.
+4. Enter the media root matching the CLIENT's library paths, without credentials.
+5. Enter the shared index folder from the server. It must be readable by the client.
+6. Leave publishing and automatic indexing off unless this device is deliberately being used as a server.
+7. Restart Kodi.
+
+The root on each client must remove the same logical prefix as on the server. The remaining relative media path identifies the archive. This also applies if a client uses a different network address (for example through a VPN). The actual relative paths must still match.
+
+The native reader tries compatible shared indexes on a local cache miss and may create a local .rti cache. This is normal. If an index is missing, incompatible or stale, normal RAR handling is available.
+
+The shared folder contains indexes, not media. Clients still require access to the RAR volumes.

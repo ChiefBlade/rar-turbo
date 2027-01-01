@@ -7,9 +7,9 @@ import xml.etree.ElementTree as ET
 
 base=Path(__file__).parent/"script.rarturbo.audit"
 addon=ET.parse(base/"addon.xml").getroot()
-assert addon.attrib["id"]==base.name and addon.attrib["version"]=="0.3.0"
+assert addon.attrib["id"]==base.name and addon.attrib["version"]=="0.5.1"
 out=Path(sys.argv[1])
-files=("addon.xml","cacheprobe.py","default.py","headers.py","incremental.py","indexer.py","publisher.py","record2.py")
+files=("addon.xml","cacheprobe.py","control.py","default.py","exclusions.py","headers.py","incremental.py","indexer.py","publisher.py","record2.py")
 with zipfile.ZipFile(out,"x") as z:
     for name in files:
         p=base/name

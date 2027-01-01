@@ -29,3 +29,5 @@ jobs:
           python3 tests/test_record2.py /tmp/record2.rti
           python3 tests/test_scheduler.py
           python3 tests/test_scheduler_service.py
+          python3 tests/test_status_view.py
+          python3 audit/test_audit.py

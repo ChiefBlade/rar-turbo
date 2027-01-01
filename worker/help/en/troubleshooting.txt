@@ -1,0 +1,24 @@
+TROUBLESHOOTING
+
+Nothing happens after Index now
+Check Indexing status. Turbo must be enabled and Kodi restarted. Exactly one RAR provider must be active. Disable the old separate RAR Turbo Preindex service. Playback, library scans or a running Audit may temporarily block work.
+
+Shared index is not used
+Make sure reading is enabled on the client and the index folder is readable, the media root matches the library and the relative path is identical. Restart Kodi after changing native or shared-reading settings. A local cache hit may make a shared read unnecessary.
+
+Shared publication fails
+Use an existing writable local directory on one server (not a network URL). Verify the publishing media root. Source volume metadata must match the record. Do not overwrite or delete the index folder to fix a mapping error.
+
+An archive plays but no index is created
+Compressed, single-volume, unsupported and suspicious archives retain ordinary RAR handling. A missing library path can also prevent index creation. Index Audit can help identify the cause. Never relax safety checks or change volumes simply to achieve 100% index coverage.
+
+GENERAL SETTINGS
+
+Experimental read-ahead: optional sequential-read buffering. Leave off unless testing.
+Unpack compressed archives: controls ordinary RAR fallback for compressed archives.
+Ask before unpacking: confirmation for large files.
+Passwords: original RAR password controls; do not include passwords in reports or logs sent to others.
+
+SUPPORT
+
+Use normal Kodi logs for a first report. Debug logging can give more details if requested. Logs may contain personal filenames and network paths; review before sharing. Disable debug logging after the test. Do not post passwords or sharing credentials.

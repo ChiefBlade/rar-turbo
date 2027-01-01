@@ -1,0 +1,22 @@
+INDEXERING OCH SCHEMALÄGGNING
+
+Indexera nu
+Kör en enstaka snabb, inkrementell körning, även när automatisk indexering är av. Befintliga lokala indexfiler observeras utan omkontroll. Saknade index kan skapas; saknade eller äldre delade kopior kan publiceras. Startar när Kodi inte spelar upp eller skannar biblioteket.
+
+Kontrollera befintliga index
+En långsammare engångskörning som kontrollerar indexposter och volymernas metadata utöver saknade index. RTI1 kontrollerar första och sista volymens metadata; RTI2 och RTI3 kontrollerar samtliga volymer. Det är inte ett fullständigt CRC-test av mediefilen. Uppspelningen har egna kontroller.
+
+Automatisk indexering
+Av som standard. Välj ett intervall mellan 1 och 168 timmar (standard: 24). Första eller förfallna körningen väntar tills fördröjningen vid automatisk start har passerat. Intervall räknas efter avslutade eller avbrutna körningar; misslyckade eller avbrutna vid stängning kan försökas igen efter 15 minuter. Kodi måste vara igång; datorn väcks inte automatiskt.
+
+Kontrollera befintliga index automatiskt
+Använder den långsammare metadatakontrollen vid schemalagda körningar. Aktivera endast om du vill ha det.
+
+Fördröjning före automatisk start
+Gäller endast vid start av automatisk indexering. Manuella körningar startar utan denna extra väntan. Musrörelser och menynavigering pausar inte pågående körningar.
+
+Säkerhet
+Alla körningar pausas när lokal Kodi spelar upp eller skannar biblioteket. Uppspelning via SMB på andra klienter upptäcks inte av servern. Avbryt stoppar efter den pågående odelbara VFS-operationen; färdiga index behålls. Indexering och Index Audit kan inte köras samtidigt.
+
+Index Audit
+Ett valfritt separat diagnostiktillägg. Stäng av automatisk indexering och avsluta eller avbryt en manuell körning före riktad Audit. Använd det för detaljerade avvikelser och tvingade återförsök, inte för vanlig indexering.

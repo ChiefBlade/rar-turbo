@@ -1,0 +1,23 @@
+ONE TRUSTED SERVER
+
+Run Index now or automatic indexing on one Kodi installation with access to the shared media library. The publisher must have write access to its local output folder; clients only need read access.
+
+EXAMPLE
+
+Library media paths: smb://server/Movies/...
+Publishing media root: smb://server/
+Local output folder: C:\RarTurboIndex
+Client-accessible share: smb://server/RarTurboIndex/
+
+1. Enable RAR Turbo and restart Kodi.
+2. Open Shared indexes (publish).
+3. Enable Publish shared indexes.
+4. Enter the media root matching the library paths, without credentials.
+5. Enter an existing writable LOCAL directory (not an SMB URL). Share it read-only to clients.
+6. Open Indexing and select Index now. Check Indexing status afterwards.
+
+The publisher checks live volume metadata before writing new or changed shared records. It uses the part of each media path relative to the configured root to identify the corresponding archive.
+
+Use one output directory per media tree. Keep existing indexes on upgrades. Only enable one publishing server per tree. If your server's library uses a local path rather than SMB, enter the actual local prefix consistently.
+
+Optional: enable Automatic indexing, choose an interval, and leave the slower Check existing indexes automatically off unless you want scheduled metadata checks.

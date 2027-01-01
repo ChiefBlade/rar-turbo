@@ -1,0 +1,24 @@
+FELSÖKNING
+
+Ingenting händer efter Indexera nu
+Kontrollera Indexeringsstatus. Turbo måste vara aktiverat och Kodi omstartat. Exakt ett RAR-tillägg får vara aktivt. Stäng av den gamla separata RAR Turbo Preindex-tjänsten. Uppspelning, biblioteksskanning eller en pågående Audit kan tillfälligt blockera arbetet.
+
+Delat index används inte
+Kontrollera att läsning är aktiverad på klienten, att indexmappen går att läsa, att mediaroten matchar biblioteket och att den relativa sökvägen är identisk. Starta om Kodi efter ändringar i läsarens inställningar. En träff i den lokala cachen kan göra en delad läsning onödig.
+
+Publicering av delade index misslyckas
+Använd en befintlig skrivbar lokal mapp på en server (inte en nätverksadress). Kontrollera mediaroten för publicering. Volymernas metadata måste matcha indexposten. Radera eller skriv inte över hela indexmappen för att rätta felaktig sökvägsmappning.
+
+Ett arkiv kan spelas men får inget index
+Komprimerade, enkelvolymsarkiv, arkiv som inte stöds och misstänkta arkiv använder vanlig RAR-hantering. En saknad bibliotekssökväg kan också hindra indexering. Index Audit kan hjälpa till att identifiera orsaken. Släpp aldrig på säkerhetskontroller eller ändra volymer bara för att få 100 % indextäckning.
+
+ALLMÄNNA INSTÄLLNINGAR
+
+Experimentell förhandsläsning: valfri buffring vid sekventiell läsning. Låt vara av vid normal användning om du inte vill testa.
+Packa upp komprimerade arkiv: styr vanlig RAR-hantering av komprimerade arkiv.
+Fråga före uppackning: bekräftelse för större filer.
+Lösenord: ursprungliga RAR-lösenordsinställningar; ta inte med lösenord i rapporter eller loggar som skickas vidare.
+
+SUPPORT
+
+Använd vanlig Kodi-logg för en första rapport. Felsökningslogg kan ge mer detaljer om det efterfrågas. Loggar kan innehålla privata filnamn och nätverkssökvägar; granska dem innan du delar. Stäng av felsökningslogg efter testet. Dela inte lösenord eller inloggningsuppgifter.
