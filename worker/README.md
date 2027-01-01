@@ -1,34 +1,36 @@
-# RTI2 development: Windows Hybrid 22.0.5.17
-Baseline: native .16 (915cf91), original pinned preindex worker unchanged except
-`cacheprobe.py`, `incremental.py` and the new `record2.py`. Old RTI1 remains
-the default for one split member; new UTF-8 flat names are round-trip checked.
-RTS1 retains the same wrapper / identity; RTI2 is a new inner record.
-Old readers reject RTI2 and use ordinary RAR fallback. Do not delete RTI1 files.
-The updated manual audit 0.3.0 must be used for coverage and manual publishing.
+# RAR Turbo 22.0.5.19 – scheduled indexing
+Native engine and RTI1/RTI2/RTI3 codecs are unchanged from Windows .18.
+The Windows release can be reproduced from the pinned, SHA-256 verified .18 Hybrid
+with scripts/repack-windows19.py. CI can also assemble from the exact pinned
+native/assembly inputs using scripts/package-legacy-size-hybrid.py.
 
-RTI2 is the *complete* archive listing for bounded, flat, nonempty, Stored
-multi-member archives. Each member has an exact independently validated
-extent chain, including single-volume sidecars. It is not a preferred-member
-filter. All names, extents and native list order/count/size must agree.
-Global physical extents are nonoverlapping, volumes cannot reappear out of
-order, and each unique volume has consistent file identity. Restoring RTI2
-checks every volume's size/mtime before returning any synthesized listing.
-The existing read path validates the selected member's extents before open.
-Compressed, encrypted, solid, directory, redirect, ambiguous paths, empty
-members and inconsistent size chains use native fallback. No broadening of
-the .16 legacy-size exception. Do not infer native causes solely from audit
-header groups.
+## Preindex
+- Automatic indexing defaults OFF, including users who enabled the old test worker.
+- Interval 1–168 hours (default 24), relative to the last completed/canceled run.
+  If not yet run or due, start while Kodi is idle. No wake-up of a stopped Kodi.
+  Failed/interrupted passes retry after 15 min if automatic indexing remains enabled.
+- Index now queues an incremental pass even with automatic off. Starts when idle,
+  pauses while local Kodi plays or scans, honors idle delay. Cancel stops after
+  the current non-interruptible VFS operation; previously completed files remain.
+  An interrupted manual pass is not automatically resumed unless automatic mode is on.
+- Default fast pass is based on local index-file existence/size, not source validation.
+  Existing local records with absent/older shared copies may be published after
+  the unchanged Publisher validates them. Actual playback still validates metadata.
+  Check existing indexes runs the slower record/endpoint verification path;
+  optionally enable Check existing indexes automatically for scheduled passes.
+  RTI1 first/last endpoint, RTI2/3 all volume metadata. No file removal.
+- Source paths, credentials, or payloads are not stored in control files.
+  Same OS advisory lock as Index Audit prevents concurrent job execution.
+- Reuse compatible .18 exclusion journal, recheck all volume metadata for known
+  exclusions. Library subtitle references are metadata-based, never media edits.
+- If the special old Win32 stored mismatch occurs, inspect complete headers,
+  combine prior volume CRC claims and read bounded logical final-volume bytes
+  (max 64 MiB) to compare against final declared CRC. A match classifies as
+  stored_tail_crc_match; this does NOT enable truncated index creation. No full
+  previous volume CRC validation is performed, so unsupported cases stay fallback.
+- Automatic/Index now runs only if exactly one RAR provider is enabled, Turbo on,
+  separate legacy service off. Local Kodi activity only; other devices playing
+  over SMB are not detected. Client automatic settings are off by default.
 
-RTI2 format (little-endian unsigned 64-bit integers, bounded lengths/counts):
-magic, length-prefixed archive basename, member count, repeated
-(length-prefixed UTF-8 name, total logical length, extent count, repeated
-[ASCII volume basename, physical offset, length, physical size, mtime]),
-CRC32 in uint64 tail. No credentials or absolute paths. CRC is corruption
-detection, not authentication. Shared folder must remain trusted/read-only
-for client accounts. Record2 Python decoder checks the same physical
-structure and returns unique volume metadata for existing Publisher.
-Existing helper scheduling, atomic shared publication and UI are unchanged.
-
-Validation: cross-language codec, overlap/repeated-name/mtime rejection,
-legacy stored size regressions, real RAR VFS lifecycle / sidecar/shared
-restore and Unicode fixture in Linux CI; device testing pending.
+Audit 0.5.0 supports the same lock, classifications and native engine namespace.
+No full library media rescan or existing index deletion is required.

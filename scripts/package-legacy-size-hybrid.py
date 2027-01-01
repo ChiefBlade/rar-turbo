@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 import hashlib
+import runpy
 import shutil
 
 native_zip, assembly, preindex, output = (Path(p).resolve() for p in sys.argv[1:])
@@ -30,16 +31,11 @@ with tempfile.TemporaryDirectory() as temp:
     tree.getroot().set("version", "22.0.5.18")
     tree.write(mp, encoding="utf-8", xml_declaration=True)
     verify_merged(native, hybrid, preindex, "22.0.5.18")
-    # Start from the exact pinned worker, then apply only the RTI2-aware
-    # readers. Publisher, retry scheduling and service entry stay unchanged.
-    overlay=Path(__file__).resolve().parents[1]/"worker"
-    for name in ("cacheprobe.py","incremental.py","record2.py"):
-        src=overlay/name
-        compile(src.read_bytes(),str(src),"exec")
-        shutil.copyfile(src,hybrid/"rarturbo_preindex"/name)
+    overlay=runpy.run_path(str(Path(__file__).with_name("scheduler-overlay.py")))
+    overlay["overlay"](hybrid)
     treezip(hybrid, output, "vfs.rar.turbo/")
     with zipfile.ZipFile(output) as z:
         assert z.testzip() is None
-        for name in ("cacheprobe.py","incremental.py","record2.py"):
-            assert z.read("vfs.rar.turbo/rarturbo_preindex/"+name)==(overlay/name).read_bytes()
+        for name in overlay["MODULES"]:
+            assert z.read("vfs.rar.turbo/rarturbo_preindex/"+name)==(Path(__file__).resolve().parents[1]/"worker"/name).read_bytes()
 print("Windows hybrid:", output.name, hashlib.sha256(output.read_bytes()).hexdigest())

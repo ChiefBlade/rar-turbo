@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Bounded read-only RAR4 observations through Kodi's physical-file VFS.
 
-No archive extraction, payload reads, or full-file hashing. RAR5 and SFX are
+No archive extraction or full-file hashing. Only a narrowly bounded final-volume CRC check for a stored-size anomaly may read payload. RAR5 and SFX are
 classified but not parsed. Diagnostic clues are not decoder rejection reasons.
 """
 import collections
@@ -164,7 +164,7 @@ def parse_volume(path, name, vfs, ready, byte_budget=2*1024*1024, header_budget=
                 raw = h[namepos:namepos+namelen]
                 datasize = packed
                 attr = u32(h,28)
-                row.update(packed_size=packed, unpacked_size_raw=unpacked,
+                row.update(packed_size=packed, unpacked_size_raw=unpacked, file_crc32=u32(h,16),
                            unknown_unpacked_size=unpacked==(0xffffffffffffffff if flags&0x100 else 0xffffffff),
                            host_os=host, unpack_version=version, method="0x%02x"%method, stored=method==0x30,
                            split_before=bool(flags&1), split_after=bool(flags&2),
@@ -292,6 +292,84 @@ def current_fingerprint(root,vfs,ready):
         return None
 
 
+def crc_combine(left,right,length):
+    """CRC32 of concatenated data using two component CRCs and right length."""
+    def times(mat,val):
+        out=0; i=0
+        while val:
+            if val&1: out^=mat[i]
+            val>>=1; i+=1
+        return out
+    def square(mat): return [times(mat,row) for row in mat]
+    odd=[0xedb88320]+[1<<i for i in range(31)]
+    even=square(odd); odd=square(even)
+    while length:
+        even=square(odd)
+        if length&1: left=times(even,left)
+        length>>=1
+        if not length: break
+        odd=square(even)
+        if length&1: left=times(odd,left)
+        length>>=1
+    return (left^right)&0xffffffff
+
+
+def check_stored_tail(root,paths,volumes,files,vfs,ready):
+    """Corroborate a final-volume suffix, NOT an index or full payload CRC test.
+
+    Earlier volume CRCs are header claims, not recomputed. Read at most 64 MiB
+    of the logical last volume only. Reject anything except the observed
+    old, unencrypted, non-solid Win32 Stored split pattern.
+    """
+    if len(files)!=len(paths) or len(files)<4 or any(
+        sum(h["type"]=="file" for h in v["headers"])!=1 or
+        any(h["type"] not in ("main","file","end") for h in v["headers"])
+        for v in volumes): return None
+    if len({h["member_hash"] for h in files})!=1: return None
+    for i,h in enumerate(files):
+        if (not h["stored"] or h["host_os"]!=2 or h["unpack_version"]!=29 or
+            h["encrypted"] or h["solid"] or h["directory"] or h["unix_symlink"] or
+            h["unknown_unpacked_size"] or h["split_before"]!=(i>0) or
+            h["split_after"]!=(i<len(files)-1) or h["packed_size"]<=0 or
+            h.get("file_crc32") is None or h["file_crc32"]==0xffffffff): return None
+    expected=files[0]["unpacked_size_raw"]
+    interior={h["unpacked_size_raw"] for h in files[1:-1]}
+    if expected!=files[-1]["unpacked_size_raw"] or len(interior)!=1 or next(iter(interior))<=expected:
+        return None
+    prior=sum(h["packed_size"] for h in files[:-1])
+    logical=expected-prior
+    packed=files[-1]["packed_size"]
+    if not 0<logical<packed or logical>64*1024*1024 or packed-logical>64*1024*1024: return None
+    result={"declared_bytes":expected,"prefix_bytes":prior,"logical_last_bytes":logical,
+            "surplus_bytes":packed-logical,"prior_crc_source":"header_claims",
+            "result":"unverified"}
+    try:
+        combined=0
+        for h in files[:-1]:
+            combined=crc_combine(combined,h["file_crc32"],h["packed_size"])
+        gate(ready)
+        tail=paths[-1][0]
+        f=vfs.File(tail,"r")
+        try:
+            if int(f.size())!=volumes[-1]["size"] or f.seek(files[-1]["payload_offset"],0)!=files[-1]["payload_offset"]:
+                return result
+            crc=0; left=logical
+            while left:
+                gate(ready)
+                n=min(left,1024*1024)
+                data=bytes(f.readBytes(n))
+                if len(data)!=n: return result
+                crc=zlib.crc32(data,crc)
+                left-=n
+        finally: f.close()
+        sig=fingerprint([(v.get("name",""),v.get("size",0),v.get("mtime",0)) for v in volumes])
+        if not sig or current_fingerprint(root,vfs,ready)!=sig: return result
+        result["result"]="crc_match" if crc_combine(combined,crc,logical)==files[-1]["file_crc32"] else "crc_mismatch"
+        return result
+    except InterruptedError: raise
+    except Exception: return result
+
+
 def inspect(root, vfs, ready):
     try:
         paths, issues = volume_paths(root, vfs, ready)
@@ -338,10 +416,18 @@ def inspect(root, vfs, ready):
         if any(not h["stored"] for h in files): classification="compressed"
         elif len(paths)==1 and not main[0]["volume"] and all(not h["split_before"] and not h["split_after"] for h in files):
             classification="single_volume"
+        elif not any(h["solid"] or h["encrypted_headers"] or not h["volume"] for h in main):
+            proof=check_stored_tail(root,paths,volumes,files,vfs,ready)
+            if proof:
+                detail["stored_tail_check"]=proof
+                if proof["result"]=="crc_match":
+                    classification="stored_tail_crc_match"
     if classification:
         sig=fingerprint([(v.get("name",""),v.get("size",0),v.get("mtime",0)) for v in volumes])
         if sig:
             detail["exclusion"]={"kind":classification,"fingerprint":sig}
+            if classification=="stored_tail_crc_match":
+                detail["exclusion"]["tail_check"]=detail["stored_tail_check"]
     return pattern, detail
 
 

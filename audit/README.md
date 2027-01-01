@@ -1,8 +1,8 @@
-# RAR Turbo – Index Audit 0.3.0
+# RAR Turbo – Index Audit 0.5.0
 
 Manual development/diagnostic add-on for the Windows server's Kodi 22 Hybrid
 RAR Turbo 22.0.5.17. Same add-on ID as Audit 0.1.0; install as an update.
-Understands both legacy RTI1 and complete multi-member RTI2 from native .17. The four index helpers match that Hybrid package; record2.py is the shared decoder.
+Understands RTI1, RTI2 and hierarchical RTI3 from native .18/.19. The four index helpers match that Hybrid package; record2.py is the shared decoder.
 
 ## Run
 
@@ -71,4 +71,7 @@ No Kodi runtime or Windows SMB environment is emulated in full.
 
 ## Package
 
-Run `python package.py /absolute/path/script.rarturbo.audit-0.3.0.zip`.
+Run `python package.py /absolute/path/script.rarturbo.audit-0.5.0.zip`.
+
+## .19 scheduler compatibility
+Disable Automatic indexing before targeted Audit runs. The shared audit-manual.lock also prevents overlap with manual scheduler commands. Exclusions from .18 remain valid for the byte-identical .19 native engine, after checking volume metadata. Tail CRC corroboration uses header CRC claims and a bounded final-volume read and never creates an index.

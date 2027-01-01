@@ -4,6 +4,9 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'worker/**'
+      - 'audit/**'
+      - 'scripts/scheduler-overlay.py'
       - '.github/workflows/volume-index-tests.yml'
   workflow_dispatch:
 permissions:
@@ -24,3 +27,5 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -g tests/archive_codec.cpp -o /tmp/archive-codec
           /tmp/archive-codec /tmp/record2.rti
           python3 tests/test_record2.py /tmp/record2.rti
+          python3 tests/test_scheduler.py
+          python3 tests/test_scheduler_service.py

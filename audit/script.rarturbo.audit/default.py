@@ -12,7 +12,8 @@ from cacheprobe import CacheProbe, cache_name, record_digest, MAX_BYTES
 from indexer import archive_root, LIBRARIES, PAGE_SIZE, prewarm
 from publisher import identity, filename, mapped_root, Publisher
 from headers import Groups, inspect, current_fingerprint
-from contextlib import contextmanager
+from control import run_lock, engine_version
+from exclusions import read_exclusions, save_exclusions, archive_id, subtitle
 
 
 def basename(s):
@@ -83,11 +84,6 @@ def read_retry(path):
     return {}
 
 
-def archive_id(root):
-    # Report identifier only: no reversible raw URL or credentials.
-    return hashlib.sha256(root.encode("utf-8")).hexdigest()
-
-
 def shared_snapshot(root, media, folder):
     if not media or not folder:
         return ("not_configured", None)
@@ -123,32 +119,14 @@ def inventory(roots, probe, media, folder, ready, tick):
     return states
 
 
-SUBTITLE_EXTENSIONS={".srt",".ass",".ssa",".sub",".idx",".vtt",".sup",".smi",".sami"}
 def library_exclusion(items):
-    return "library_subtitle_reference" if items and all(os.path.splitext(item["member"])[1].lower() in SUBTITLE_EXTENSIONS for item in items) else None
-
-def read_exclusions(path,version):
-    try:
-        with open(path,"rb") as f: data=json.loads(f.read(4*1024*1024+1))
-        if data.get("schema")==1 and data.get("native_version")==version and isinstance(data.get("entries"),dict):
-            return {k:v for k,v in data["entries"].items()
-                    if isinstance(v,dict) and v.get("kind") in ("compressed","single_volume")
-                    and isinstance(v.get("fingerprint"),str)}
-    except Exception:
-        pass
-    return {}
-
-def save_exclusions(path,version,entries):
-    tmp=path+".tmp"
-    with open(tmp,"w",encoding="utf-8") as f:
-        json.dump({"schema":1,"native_version":version,"entries":entries},f,separators=(",",":"))
-    os.replace(tmp,path)
+    return "library_subtitle_reference" if items and all(subtitle(item["member"]) for item in items) else None
 
 def coverage(roots, base_counts, states, retry, version, classifications=None):
     counts = collections.Counter(base_counts)
     classifications=classifications or {}
     now = time.time()
-    retry_entries = retry.get("entries", {}) if retry.get("namespace") == version else {}
+    retry_entries = retry.get("entries", {}) if engine_version(retry.get("namespace")) == engine_version(version) else {}
     exceptions, short_indexed = [], []
     for root, items in roots.items():
         local_pair, shared_pair = states[root]
@@ -292,33 +270,6 @@ def process(selected, states, *, mode, probe, media, folder, vfs, rpc, ready,
                        "header_seconds":round(t_header,3)}}
 
 
-@contextmanager
-def run_lock(folder):
-    # OS advisory lock released on process or Kodi crash. File contains no data
-    # beyond its lock byte; leave it in place to avoid unlink/recreate races.
-    with open(os.path.join(folder,"audit-manual.lock"),"a+b") as f:
-        f.seek(0,os.SEEK_END)
-        if f.tell()==0:
-            f.write(b"0")
-            f.flush()
-        f.seek(0)
-        if os.name=="nt":
-            import msvcrt
-            msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
-            try:
-                yield
-            finally:
-                f.seek(0)
-                msvcrt.locking(f.fileno(),msvcrt.LK_UNLCK,1)
-        else:
-            import fcntl
-            fcntl.flock(f.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
-            try:
-                yield
-            finally:
-                fcntl.flock(f.fileno(),fcntl.LOCK_UN)
-
-
 class UserError(Exception):
     pass
 
@@ -363,13 +314,13 @@ def main():
         player=xbmc.Player()
         def safe():
             return (ready() and native.getSettingBool("rarturbo_enabled") and
-                    not native.getSettingBool("rarturbo_preindex_enabled") and
+                    not native.getSettingBool("rarturbo_preindex_automatic" if version=="22.0.5.19" else "rarturbo_preindex_enabled") and
                     xbmc.getCondVisibility("System.AddonIsEnabled(vfs.rar.turbo)") and
                     not xbmc.getCondVisibility("System.AddonIsEnabled(vfs.rar)") and
                     not xbmc.getCondVisibility("System.AddonIsEnabled(service.rarturbo.preindex)") and
                     not player.isPlaying() and not xbmc.getCondVisibility("Library.IsScanningVideo"))
         if mode!="audit" and not safe():
-            raise UserError("Enable Turbo only. Disable background preindexing and any separate preindex service, stop playback/scans and restart Kodi before retrying.")
+            raise UserError("Enable Turbo only. Disable automatic indexing and any separate preindex service, stop playback/scans and restart Kodi before retrying.")
         if mode in ("retry","retry_diagnose") and publish_enabled and not shared:
             raise UserError("Publishing enabled but mapping/output folder is invalid. Check Preindex publishing settings.")
         probe=CacheProbe(local)
@@ -390,8 +341,7 @@ def main():
             t=time.monotonic()
             states=inventory(roots,probe,media,shared,ready,
                              lambda n:dialog.update(int(100*n/max(len(roots),1)),"Checking existing index files..."))
-            exclusion_path=os.path.join(profile,"audit-exclusions-v1.json")
-            exclusions=read_exclusions(exclusion_path,version)
+            exclusions=read_exclusions(profile,version)
             classifications={}
             before,exceptions,shorts=coverage(roots,base_counts,states,retry,version)
             inventory_time=time.monotonic()-t
@@ -438,7 +388,7 @@ def main():
                             progress=lambda i,n,stage:dialog.update(int(100*i/max(n,1)),f"{stage}: {i+1}/{n}"),
                             classifications=classifications,exclusions=exclusions)
                 # Keep only completed physical observations for this version.
-                save_exclusions(exclusion_path,version,exclusions)
+                save_exclusions(profile,version,exclusions)
                 after,exceptions,shorts=coverage(roots,base_counts,states,retry,version,classifications)
             else:
                 after=before
@@ -447,7 +397,7 @@ def main():
                       and (library_exclusion(roots[r]) or classifications.get(r))]
             excluded_set=set(excluded)
             unresolved=[r for r in remaining if r not in excluded_set]
-            result={"schema":3,"audit_version":"0.4.0","native_version":version,"mode":mode,
+            result={"schema":3,"audit_version":"0.5.0","native_version":version,"mode":mode,
                     "force_retry":force,"intentional_exclusions":len(excluded),
                     "skipped_known_exclusions":len(skipped) if mode!="audit" else 0,
                     "unresolved_targets":len(unresolved) if mode!="audit" else None,
@@ -463,7 +413,7 @@ def main():
                     "timings":{"discovery_seconds":round(discovery_time,3),
                                "inventory_seconds":round(inventory_time,3),
                                "elapsed_seconds":round(time.monotonic()-start,3)},
-                    "note":"Index identity/integrity observations, not live validity. Coverage after retry uses refreshed selected roots; untouched roots retain baseline observations. Runtime is library metadata. Explicit retry ignores deferred journal without changing it. A valid shared index suppresses header diagnosis of a missing local cache. Header patterns are clues, not proven decoder rejection reasons; no payload hashes. Subtitle-only is based on library references, not physical contents. Known physical exclusions skip manual retries only after checking all volume names/sizes/mtimes for this native version; force retry bypasses them. RAR5 and unsupported signatures are not parsed."}
+                    "note":"Index identity/integrity observations, not live validity. Coverage after retry uses refreshed selected roots; untouched roots retain baseline observations. Runtime is library metadata. Explicit retry ignores deferred journal without changing it. A valid shared index suppresses header diagnosis of a missing local cache. Header patterns are clues, not proven decoder rejection reasons; no payload hashes. Subtitle-only is based on library references, not physical contents. Known physical exclusions skip manual retries only after checking all volume names/sizes/mtimes for this unchanged native engine; force retry bypasses them. Stored-tail CRC match combines earlier header CRC claims and bounded final payload bytes; it is not an index or a full integrity test. RAR5 and unsupported signatures are not parsed."}
             name="RAR-Turbo-Audit-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")+".json"
             output=os.path.join(xbmcvfs.translatePath("special://profile/"),name)
             with open(output,"x",encoding="utf-8") as f:
