@@ -20,3 +20,6 @@ Alla körningar pausas när lokal Kodi spelar upp eller skannar biblioteket. Upp
 
 Index Audit
 Ett valfritt separat diagnostiktillägg. Stäng av automatisk indexering och avsluta eller avbryt en manuell körning före riktad Audit. Använd det för detaljerade avvikelser och tvingade återförsök, inte för vanlig indexering.
+
+Realtidsstatus
+Öppna Indexeringsstatus eller Detaljerad indexeringsstatus under eller efter körning. Båda uppdateras automatiskt ungefär varje sekund, även körtiden. Föregående/Nästa växlar mellan översikt, arkivklassificeringar, försök och publicerings-/körinformation. Stäng eller Bakåt återgår till inställningarna. Okända totaler uppskattas inte. Förloppsindikatorn visas från biblioteksinläsningen till avslutad indexering (om aktiverad), döljs när lokal uppspelning eller biblioteksskanning pausar arbetet och återkommer när arbetet återupptas. Antalen tickar upp när arkivoperationer slutförs.

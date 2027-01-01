@@ -14,12 +14,12 @@ STATE_FILE = "preindex-state-v1.json"
 LOCK = "audit-manual.lock"
 ACTIONS = ("start", "verify", "cancel")
 INTERVALS = range(1,169)
-VERSION = "22.0.5.20"
-ENGINE = "22.0.5.18"  # same native/index validators (.19/.20 only change Python/service UI)
+VERSION = "22.0.5.21"
+ENGINE = "22.0.5.18"  # same native/index validators (.19–.21 only change Python/service UI)
 
 
 def engine_version(version):
-    return ENGINE if version in (ENGINE, "22.0.5.19", VERSION) else str(version)
+    return ENGINE if version in (ENGINE, "22.0.5.19", "22.0.5.20", VERSION) else str(version)
 
 
 def read(folder, name):
@@ -39,7 +39,14 @@ def write(folder, name, data):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(dict(data, schema=1), f, separators=(",", ":"), allow_nan=False)
-        os.replace(temp, os.path.join(folder, name))
+        destination=os.path.join(folder,name)
+        for attempt in range(5):
+            try:
+                os.replace(temp,destination)
+                break
+            except PermissionError:
+                if os.name!="nt" or attempt==4: raise
+                time.sleep(0.02*(attempt+1))
     finally:
         try: os.unlink(temp)
         except FileNotFoundError: pass

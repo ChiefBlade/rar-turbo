@@ -13,10 +13,11 @@ from headers import current_fingerprint, inspect
 from exclusions import archive_id, subtitle
 
 
-def discover(rpc, ready):
+def discover(rpc, ready, report=None):
     # Group ALL references before deciding a root is subtitle-only.
     roots={}
-    for method,key in LIBRARIES:
+    entries=0
+    for ordinal,(method,key) in enumerate(LIBRARIES):
         start=0
         while ready():
             response=json.loads(rpc(json.dumps({"jsonrpc":"2.0","id":1,"method":method,
@@ -34,6 +35,10 @@ def discover(rpc, ready):
                 if root:
                     member=unquote(path[len(root):])
                     roots[root]=roots.get(root,False) or not subtitle(member)
+            entries+=len(items)
+            if report is not None:
+                report({"entries":entries,"archives":len(roots),
+                        "libraries_done":ordinal+int(end>=total),"libraries_total":len(LIBRARIES)})
             if end>=total: break
             if end<=start: raise ValueError("Pagination stalled")
             start=end

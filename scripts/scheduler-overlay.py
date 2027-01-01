@@ -3,14 +3,16 @@
 from pathlib import Path
 import re
 import json
+import struct
+import zlib
 import shutil
 import xml.etree.ElementTree as ET
 
 ROOT=Path(__file__).resolve().parents[1]
 P="rarturbo_preindex_"
-VERSION="22.0.5.20"
+VERSION="22.0.5.21"
 MODULES=("cacheprobe.py","incremental.py","record2.py","publisher.py","retry.py","indexer.py","headers.py",
-         "control.py","exclusions.py","engine.py","service.py","ui_text.py","status_view.py")
+         "control.py","exclusions.py","engine.py","service.py","ui_text.py","status_view.py","status_dialog.py")
 SCRIPTS=("rarturbo_preindex_entry.py","rarturbo_preindex_command.py")
 STRINGS={
     30010:('General','Allmänt'),
@@ -40,7 +42,7 @@ STRINGS={
     30037:('Trusted shared index directory, e.g. smb://server/index/. Clients only need read access.','Betrodd katalog för delade index, t.ex. smb://server/index/. Klienterna behöver endast läsbehörighet.'),
     31000:('Indexing','Indexering'),
     31009:('Show indexing progress','Visa indexeringsförlopp'),
-    31010:('Show a background progress indicator during indexing. Open Indexing status at any time.','Visa förloppet i bakgrunden under indexering. Öppna Indexeringsstatus när som helst.'),
+    31010:('Show a background progress indicator from library discovery through indexing. Hidden during playback or video library scans.','Visa förloppet från inläsning av biblioteket till indexering. Döljs under uppspelning eller videobiblioteksskanning.'),
     31013:('Idle delay before automatic start (s)','Fördröjning före automatisk start (s)'),
     31014:('Wait for inactivity only before an automatic run starts. Menu activity does not pause an ongoing run. Playback and video library scans always pause work.','Vänta på inaktivitet endast före automatisk start. Menyaktivitet pausar inte pågående körning. Uppspelning och videobiblioteksskanning pausar alltid arbetet.'),
     31017:('Shared indexes (publish)','Delade index (publicering)'),
@@ -61,11 +63,11 @@ STRINGS={
     31032:('Cancel indexing','Avbryt indexering'),
     31033:('Stop after the current indivisible operation. Keep completed indexes.','Stoppa efter pågående odelbara operation. Behåll färdiga index.'),
     31034:('Indexing status','Indexeringsstatus'),
-    31035:('Show a summary of progress, last result and next automatic due time.','Visa en översikt över förlopp, senaste resultat och nästa automatiska körning.'),
+    31035:('Live summary of progress, result and next automatic due time. Close returns to settings.','Realtidsöversikt över förlopp, resultat och nästa automatiska körning. Stäng återgår till inställningarna.'),
     31036:('Check existing indexes automatically','Kontrollera befintliga index automatiskt'),
     31037:('Slower runs check existing index records and volume metadata. Off by default.','Långsammare körningar kontrollerar befintliga index och volymmetadata. Av som standard.'),
     31038:('Detailed indexing status','Detaljerad indexeringsstatus'),
-    31039:('Show archive classifications, indexing and shared publication statistics.','Visa arkivklassificeringar, indexeringsstatistik och publiceringsstatistik.'),
+    31039:('Live archive classifications, indexing and shared publication. Use Previous/Next to switch pages.','Arkivklassificeringar, indexering och publicering i realtid. Bläddra med Föregående/Nästa.'),
     31040:('Help & About','Hjälp och om'),
     31041:('User guide','Användarguide'),
     31042:('Read instructions for server, clients, scheduling and troubleshooting.','Läs instruktioner för server, klienter, schemaläggning och felsökning.'),
@@ -92,7 +94,7 @@ def overlay(folder):
         ("sv_SE","RAR Turbo: indexerad läsning samt valfria delade index och schemalagd indexering. Ursprungligt RAR-tillägg: spiff och bidragsgivare. RAR Turbo-projektet: ChiefBlade, utvecklat med AI-assistans från OpenAI ChatGPT. Se Hjälp och om för credits och guider.")):
         desc=metadata.find(f"description[@lang='{locale}']")
         desc.text=(desc.text or "")+"[CR][CR]"+extra
-    ET.SubElement(metadata,"news").text="22.0.5.20: Improved idle behavior, readable index status, bilingual guides and credits. Native engine unchanged."
+    ET.SubElement(metadata,"news").text="22.0.5.21: Live summary and detail status, continuous background progress from library discovery, close/back navigation. Native engine unchanged."
     manifest.write(mp,encoding="utf-8",xml_declaration=True)
     sp=folder/"resources/settings.xml"
     tree=ET.parse(sp)
@@ -125,7 +127,7 @@ def overlay(folder):
                              ("cancel","cancel",31032),("status","status",31034),("details","details",31038)):
         s=create(key,"action",label,label+1)
         ET.SubElement(s,"data").text='RunScript("$CWD/rarturbo_preindex_command.py",$ID,'+action+')'
-        ET.SubElement(ET.SubElement(s,"control",type="button",format="action"),"close").text="true"
+        ET.SubElement(ET.SubElement(s,"control",type="button",format="action"),"close").text="false" if action in ("status","details") else "true"
     category=ET.SubElement(tree.find("section"),"category",id="rarturbo_help",label="31040")
     group=ET.SubElement(category,"group",id="1")
     for key,action,label in (("help","help",31041),("changelog","changelog",31043),("credits","credits",31045)):
@@ -160,3 +162,13 @@ def overlay(folder):
         compile(src.read_bytes(),str(src),"exec")
         shutil.copyfile(src,folder/n)
     shutil.copytree(ROOT/"worker"/"help",folder/"resources"/"help")
+    skins=folder/"resources"/"skins"
+    shutil.copytree(ROOT/"worker"/"skin",skins)
+    media=skins/"Default"/"media"
+    media.mkdir()
+    # Deterministic opaque white 1x1 PNG for solid GUI controls. No external skin texture dependency.
+    def chunk(tag,data):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+    pixel=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",1,1,8,6,0,0,0))
+    pixel+=chunk(b"IDAT",zlib.compress(b"\x00\xff\xff\xff\xff"))+chunk(b"IEND",b"")
+    (media/"rarturbo-solid.png").write_bytes(pixel)

@@ -20,3 +20,6 @@ All passes pause while local Kodi plays media or scans the library. Remote clien
 
 Index Audit
 An optional separate diagnostic add-on. Turn automatic indexing off and finish/cancel any manual pass before targeted Audit. Use it for detailed exceptions and force-retry classifications, not for routine indexing.
+
+Live status
+Open Indexing status or Detailed indexing status during or after a run. Both refresh automatically once per second, including elapsed time. Previous/Next switches between overview, archive classifications, attempts and publication/run information; Close or Back returns to the settings menu. Unknown totals are not estimated. The background indicator appears during discovery and indexing (when enabled), disappears while local playback or a library scan pauses the work, and reappears when work continues. Counts advance as archive operations complete.

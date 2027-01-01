@@ -1,3 +1,9 @@
+22.0.5.21
+- Live summary and detail status with close/back navigation and return to settings.
+- Background progress starts during library discovery; discovery and indexing shown separately.
+- A running pass no longer displays the previous Complete result. Counts and publication update live; elapsed time updates while an operation is pending.
+- Same native engine and index formats as .18–.20. Audit 0.5.2 keeps compatibility.
+
 22.0.5.20
 - Manual start no longer waits for idle delay. Mouse movement and navigation no longer pause ongoing indexing.
 - Playback and library scans still pause work.

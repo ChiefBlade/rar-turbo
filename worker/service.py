@@ -41,6 +41,9 @@ class Scheduler:
         self.mode=None
         self.job_type=None
         self.publish_config=None
+        self.publisher=None
+        self.work_phase="running"
+        self.progress_error_logged=False
 
     def flag(self,key):
         return self.native.getSettingBool(PREFIX+key)
@@ -119,7 +122,9 @@ class Scheduler:
     def ready(self):
         while self.active():
             if self.not_busy():
-                self.set_phase("running")
+                changed=self.state.get("phase")!=self.work_phase
+                self.set_phase(self.work_phase)
+                self.refresh_indicator(force=changed)
                 return True
             self.close_progress()
             self.set_phase("paused")
@@ -140,31 +145,60 @@ class Scheduler:
         # Do not publish under an outdated configuration or while Kodi is busy.
         return self.active() and self.not_busy() and self.config()==self.publish_config
 
-    def progress(self,stats):
-        self.state["counts"]=dict(stats)
+    def refresh_indicator(self,force=False):
         now=time.monotonic()
-        if now-self.last_save>=5: self.persist()
-        if now-self.last_ui<0.7: return
+        if not force and now-self.last_ui<0.7: return
         self.last_ui=now
         if not self.flag("show_progress") or not self.not_busy():
             self.close_progress()
             return
         try:
-            total=max(stats["total"],1)
-            message=tr(self.lang,"Checked {checked}/{total} | New {created} | Updated {updated}","Kontrollerade {checked}/{total} | Nya {created} | Uppdaterade {updated}").format(**stats)
+            if self.work_phase=="discovering":
+                info=self.state.get("discovery") or {}
+                message=tr(self.lang,"Reading library | Archives found: {0}","Läser bibliotek | Hittade arkiv: {0}").format(info.get("archives",0))
+                percent=0  # Total not yet known; do not invent a percentage.
+            else:
+                stats=self.state.get("counts") or {}
+                total=stats.get("total",0)
+                checked=stats.get("checked",0)
+                percent=min(100,100*checked//total) if total else 0
+                message=tr(self.lang,"Library {0}/{1} | New {2} | Updated {3}","Bibliotek {0}/{1} | Nya {2} | Uppdaterade {3}").format(checked,total,stats.get("created",0),stats.get("updated",0))
             if self.dialog is None:
                 self.dialog=xbmcgui.DialogProgressBG()
                 self.dialog.create("RAR Turbo",message)
-            self.dialog.update(min(100,100*stats["checked"]//total),"RAR Turbo",message)
-        except Exception: self.close_progress()
+            self.dialog.update(percent,"RAR Turbo",message)
+        except Exception as error:
+            self.close_progress()
+            if not self.progress_error_logged:
+                xbmc.log("RAR Turbo progress indicator: "+type(error).__name__,xbmc.LOGWARNING)
+                self.progress_error_logged=True
+
+    def publish_progress(self):
+        if self.publisher is not None:
+            self.state["publication"]=dict(self.publisher.counts)
+
+    def report_discovery(self,stats):
+        self.state["discovery"]=dict(stats)
+        if time.monotonic()-self.last_save>=1: self.persist()
+        self.refresh_indicator()
+
+    def progress(self,stats):
+        self.state["counts"]=dict(stats)
+        self.publish_progress()
+        if time.monotonic()-self.last_save>=1: self.persist()
+        self.refresh_indicator()
 
     def pass_once(self,request):
         self.job_type="manual" if request else "automatic"
         self.mode="verify" if (request and request["action"]=="verify") or (not request and self.flag("verify_automatic")) else "incremental"
         self.stop_reason=None
         if request: self.state["last_command"]=request["id"]
+        self.work_phase="discovering"
+        self.publisher=None
+        self.progress_error_logged=False
+        # The old result is not the result of this run.
         self.state.update(phase="discovering",mode=self.mode,trigger=self.job_type,started=time.time(),counts={},
-                          publication=None)
+                          result=None,discovery={},publication=None)
         self.persist()
         start=time.monotonic()
         pub=None
@@ -176,11 +210,18 @@ class Scheduler:
         exclusions=read_exclusions(self.folder,self.version)
         status="failed"
         try:
+            self.refresh_indicator(force=True)
             self.publish_config=self.config()
             if self.publish_config[0]:
                 pub=Publisher(probe,self.publish_config[1],self.publish_config[2],xbmcvfs.Stat,self.publisher_active)
-            roots=discover(xbmc.executeJSONRPC,self.ready)
+            self.publisher=pub
+            self.publish_progress()
+            roots=discover(xbmc.executeJSONRPC,self.ready,self.report_discovery)
+            self.work_phase="running"
+            self.state["counts"]={"total":len(roots),"checked":0,"created":0,"updated":0,"attempted":0}
             if not self.ready(): raise InterruptedError()
+            self.persist()
+            self.refresh_indicator(force=True)
             counts,complete=run(roots,probe,xbmcvfs,self.ready,self.wait_between,retry,exclusions,pub,
                                 self.mode=="verify",self.progress)
             self.state["counts"]=counts
@@ -192,14 +233,17 @@ class Scheduler:
             xbmc.log("RAR Turbo preindex: "+type(error).__name__,xbmc.LOGWARNING)
             status=self.stop_reason or "failed"
         finally:
-            self.close_progress()
+            # Keep the indicator through saving the completed classifications.
             try: save_exclusions(self.folder,self.version,exclusions)
             except Exception:
                 xbmc.log("RAR Turbo preindex: could not save classifications",xbmc.LOGWARNING)
                 if status=="complete": status="failed"
             self.state.update(phase="idle",result=status,finished=time.time(),seconds=round(time.monotonic()-start,3),
                               publication=dict(pub.counts) if pub else None)
-            self.persist()
+            try: self.persist()
+            finally:
+                self.close_progress()
+                self.publisher=None
             xbmc.log("RAR Turbo preindex: "+json.dumps({k:self.state[k] for k in
                 ("mode","trigger","result","counts","publication","seconds")},separators=(",",":")),xbmc.LOGINFO)
             if self.job_type=="manual" and not self.monitor.abortRequested():

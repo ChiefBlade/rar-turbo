@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Two read-only text views of the persistent scheduler status."""
+"""Read-only, paginated live views of scheduler state; no Kodi dependency."""
 import datetime
 import math
 from control import deadline
 from ui_text import tr,result_label
 
 ACTIVE={"running","discovering","paused"}
+PAGES=4
+ROWS=10
 
 
 def count(c,k):
@@ -25,81 +27,111 @@ def duration(lang, seconds):
     if type(seconds) not in (int,float) or not math.isfinite(seconds) or seconds<0:
         return "—"
     if seconds>=3600:
-        return "%.1f h"%(seconds/3600)
+        return "%d h %02d min"%(int(seconds//3600),int(seconds//60)%60)
     if seconds>=60:
         return "%d min %.1f s"%(int(seconds//60),seconds%60)
     return "%.1f s"%seconds
 
 
-def render(state,queued,auto,hours,now,lang,detailed=False):
+def build_view(state,queued,auto,hours,now,lang,page=0):
+    """Fixed pages preserve keyboard focus and the selected section on updates."""
     def t(en,sv): return tr(lang,en,sv)
-    def line(en,sv,value): return t(en,sv)+": "+str(value)
     c=state.get("counts") or {}
     if not isinstance(c,dict): c={}
+    d=state.get("discovery") or {}
+    if not isinstance(d,dict): d={}
+    p=state.get("publication")
     n=lambda k:count(c,k)
-    has_job=bool(state.get("mode") or c or state.get("result"))
-    phase=state.get("phase") if has_job or queued or state.get("phase") not in ("idle",None) else None
-    lines=[line("Status","Status",result_label(lang,phase))]
-    if queued:
-        lines.append(line("Pending command","Väntande kommando",result_label(lang,queued.get("action"))))
-    if state.get("result"):
-        lines.append(line("Last result","Senaste resultat",result_label(lang,state["result"])))
-    if phase in ACTIVE and type(state.get("started")) in (int,float):
-        lines.append(line("Elapsed","Förfluten tid",duration(lang,max(0,now-state["started"]))))
-    elif state.get("seconds") is not None:
-        lines.append(line("Last duration","Senaste körtid",duration(lang,state["seconds"])))
-    if c:
-        lines.extend(["",line("Checked","Kontrollerade","%d / %d"%(n("checked"),n("total"))),
-            t("New: {0}  |  Updated: {1}  |  Attempts: {2}",
-              "Nya: {0}  |  Uppdaterade: {1}  |  Försök: {2}").format(n("created"),n("updated"),n("attempted")),
-            line("Existing, not revalidated","Befintliga, ej omkontrollerade",n("existing_unchecked")),
-            line("Existing, metadata checked","Befintliga, metadata kontrollerade",n("endpoint_unchanged"))])
-        excluded=sum(n(k) for k in ("subtitle_references","excluded_compressed","excluded_single_volume","excluded_stored_tail_crc_match"))
-        lines.append(t("Excluded: {0}  |  Deferred: {1}  |  Unknown: {2}",
-                       "Undantagna: {0}  |  Uppskjutna: {1}  |  Okända: {2}").format(excluded,n("deferred"),n("unknown")))
-    lines.extend(["",line("Automatic indexing","Automatisk indexering",t("On","På") if auto else t("Off","Av"))])
-    if auto:
-        if phase in ACTIVE:
-            lines.append(t("Next run is scheduled after this pass.","Nästa körning planeras efter den här körningen."))
-        else:
-            lines.append(line("Next automatic due","Nästa automatiska körning",time_label(deadline(state,hours,now))))
-    if not detailed:
-        lines.extend(["",t("Open Detailed indexing status for archive and publication statistics.",
-                           "Öppna Detaljerad indexeringsstatus för arkiv- och publiceringsstatistik.")])
-        return "\n".join(lines)
-    lines.extend(["",t("RUN INFORMATION","KÖRINFORMATION")])
-    if state.get("trigger"): lines.append(line("Trigger","Starttyp",result_label(lang,state["trigger"])))
-    if state.get("mode"): lines.append(line("Mode","Läge",result_label(lang,state["mode"])))
-    if state.get("started"): lines.append(line("Started","Startad",time_label(state["started"])))
-    if state.get("finished"): lines.append(line("Last finished","Senast avslutad",time_label(state["finished"])))
-    if c:
-        lines.extend(["",t("ARCHIVE CLASSIFICATIONS","ARKIVKLASSIFICERINGAR")])
-        for k,en,sv in (
-            ("subtitle_references","Library subtitle references","Undertextreferenser i biblioteket"),
-            ("excluded_compressed","Compressed archives","Komprimerade arkiv"),
-            ("excluded_single_volume","Single-volume archives","Enkelvolymsarkiv"),
-            ("excluded_stored_tail_crc_match","Stored tail CRC match (fallback)","Matchande CRC vid storleksavvikelse (fallback)"),
-            ("deferred","Deferred retries","Uppskjutna återförsök"),
-            ("unknown","Unknown observations","Okända observationer"),
-            ("diagnosed","Physical diagnoses this pass","Fysiska diagnoser den här gången"),
-            ("tail_crc_match","New tail CRC matches this pass","Nya matchande CRC den här gången")):
-            lines.append(line(en,sv,n(k)))
-        lines.extend(["",t("INDEXING ATTEMPTS","INDEXERINGSFÖRSÖK")])
-        for k,en,sv in (("attempted","Attempted","Försökte"),("created","Created","Skapade"),
-                        ("updated","Updated","Uppdaterade"),("existing","Existing after listing","Befintliga efter listning"),
-                        ("no_matching_record","No matching index record","Ingen matchande indexpost"),
-                        ("empty_or_failed","Empty or failed listings","Tomma eller misslyckade listningar"),
-                        ("unconfirmed","Unconfirmed","Obekräftade")):
-            lines.append(line(en,sv,n(k)))
-    if isinstance(state.get("publication"),dict):
-        p=state["publication"]
-        lines.extend(["",t("SHARED INDEX PUBLICATION","PUBLICERING AV DELADE INDEX"),
-                      line("Published","Publicerade",count(p,"published")),
-                      line("Identical","Identiska",count(p,"identical")),
-                      line("Not published","Inte publicerade",count(p,"not_published"))])
-    lines.extend(["",t("HOW TO READ THIS","SÅ TOLKAR DU RESULTATET"),
-                  t("A fast pass observes existing files, not their live validity. A metadata check is not a payload integrity test.",
-                    "En snabb körning observerar befintliga filer, inte deras aktuella giltighet. En metadatakontroll verifierar inte innehållets integritet."),
-                  t("Classifications and attempt counters can overlap: a failed attempt may subsequently be classified. Tail CRC match does not mean an index was created.",
-                    "Klassificeringar och försöksräknare kan överlappa: ett misslyckat försök kan sedan klassificeras. Matchande CRC betyder inte att ett index skapades.")])
+    phase=state.get("phase")
+    active=phase in ACTIVE
+    # A new command queued after a completed pass must not imply completion.
+    waiting=not active and (phase in ("queued","waiting for audit","blocked: RAR provider") or
+                            bool(queued and queued.get("action") in ("start","verify")))
+    # A pause can happen before the archive total becomes known.
+    discovering=active and (phase=="discovering" or not c)
+    if waiting and phase in ("idle",None): phase="queued"
+    if not active and not waiting:
+        phase=state.get("result") or ("idle" if state.get("mode") else None)
+    label=result_label(lang,phase)
+    if active and queued and queued.get("action")=="cancel":
+        label+=" • "+t("Stop requested","Avbrott begärt")
+    if active:
+        started=state.get("started")
+        elapsed=duration(lang,max(0,now-started)) if type(started) in (int,float) else "—"
+        timing=t("Elapsed","Förfluten tid")+": "+elapsed
+    elif waiting:
+        timing=t("Waiting for start","Väntar på start")
+    else:
+        timing=t("Duration","Körtid")+": "+duration(lang,state.get("seconds"))
+    percent=None
+    if discovering:
+        progress=t("Library entries read: {0}  |  Archives found: {1}",
+                   "Lästa biblioteksposter: {0}  |  Hittade arkiv: {1}").format(count(d,"entries"),count(d,"archives"))
+    elif c and not waiting:
+        total=n("total")
+        checked=n("checked")
+        percent=min(100,100*checked//total) if total else (100 if phase=="complete" else 0)
+        progress=t("Checked: {0} / {1}  |  {2}%",
+                   "Kontrollerade: {0} / {1}  |  {2}%").format(checked,total,percent)
+    else:
+        progress=t("Archive total not yet available","Totalt antal arkiv ännu inte tillgängligt") if waiting else " "
+    stats_available=bool(c) and not waiting and not discovering
+    def val(k): return str(n(k)) if stats_available else "—"
+    def row(en,sv,value): return (t(en,sv),str(value))
+    def rows(spec): return [row(en,sv,val(k)) for k,en,sv in spec]
+    excluded=sum(n(k) for k in ("subtitle_references","excluded_compressed","excluded_single_volume","excluded_stored_tail_crc_match"))
+    due=("—" if not auto else t("After current run","Efter pågående körning") if active or waiting else time_label(deadline(state,hours,now)))
+    summary=rows((
+        ("created","New indexes","Nya index"),
+        ("updated","Updated indexes","Uppdaterade index"),
+        ("attempted","Indexing attempts","Indexeringsförsök"),
+        ("existing_unchecked","Existing, not revalidated","Befintliga, ej omkontrollerade"),
+        ("endpoint_unchanged","Existing, metadata checked","Befintliga, metadata kontrollerade")))
+    summary+= [row("Known exclusions","Kända undantag",excluded if stats_available else "—"),
+               row("Deferred retries","Uppskjutna återförsök",val("deferred")),
+               row("Unknown observations","Okända observationer",val("unknown")),
+               row("Automatic indexing","Automatisk indexering",t("On","På") if auto else t("Off","Av")),
+               row("Next automatic due","Nästa automatiska körning",due)]
+    archives=rows((
+        ("subtitle_references","Library subtitle references","Undertextreferenser i biblioteket"),
+        ("excluded_compressed","Compressed archives","Komprimerade arkiv"),
+        ("excluded_single_volume","Single-volume archives","Enkelvolymsarkiv"),
+        ("excluded_stored_tail_crc_match","Tail CRC match (fallback)","Matchande slut-CRC (reservlösning)"),
+        ("deferred","Deferred retries","Uppskjutna återförsök"),
+        ("unknown","Unknown observations","Okända observationer"),
+        ("diagnosed","Physical diagnoses this pass","Fysiska diagnoser den här gången"),
+        ("tail_crc_match","New tail CRC matches this pass","Nya matchande slut-CRC")))
+    attempts=rows((
+        ("attempted","Attempted","Försök"),
+        ("created","Created","Skapade"),
+        ("updated","Updated","Uppdaterade"),
+        ("existing","Existing after listing","Befintliga efter listning"),
+        ("no_matching_record","No matching index record","Ingen matchande indexpost"),
+        ("empty_or_failed","Empty or failed listings","Tomma eller misslyckade listningar"),
+        ("unconfirmed","Unconfirmed","Obekräftade")))
+    pub= [row(en,sv,count(p,k) if isinstance(p,dict) and not waiting else "—") for k,en,sv in
+            (("published","Published","Publicerade"),("identical","Identical","Identiska"),
+             ("not_published","Not published","Inte publicerade"))]
+    pub+= [row("Trigger","Starttyp",result_label(lang,state.get("trigger")) if not waiting and state.get("trigger") else "—"),
+           row("Mode","Läge",result_label(lang,state.get("mode")) if not waiting and state.get("mode") else "—"),
+           row("Started","Startad",time_label(state.get("started")) if not waiting else "—"),
+           row("Finished","Avslutad",time_label(state.get("finished")) if not active and not waiting else "—")]
+    pages=[
+        (t("Overview","Översikt"),summary,t("Existing file observations are not source validation.","Befintliga index är inte detsamma som validerade källor.")),
+        (t("Archive classifications","Arkivklassificeringar"),archives,t("Tail CRC matches retain fallback; no index was created.","Matchande slut-CRC använder reservhantering; inget index skapades.")),
+        (t("Indexing attempts","Indexeringsförsök"),attempts,t("Attempts and classifications may overlap.","Försök och klassificeringar kan överlappa.")),
+        (t("Shared publication & run","Delad publicering och körning"),pub,t("Publication counts apply to this run only.","Publiceringssiffrorna gäller endast den här körningen."))]
+    section,values,note=pages[page]
+    return {"title":"RAR Turbo - "+(t("Indexing status","Indexeringsstatus") if page==0 else t("Detailed indexing status","Detaljerad indexeringsstatus")),
+            "phase":label,"time":timing,"progress":progress,"percent":percent,"section":section,
+            "rows":values,"note":note,"page":page,"pages":PAGES}
+
+
+def render(state,queued,auto,hours,now,lang,detailed=False):
+    """Readable snapshot fallback if a skin cannot load the live dialog."""
+    views=[build_view(state,queued,auto,hours,now,lang,i) for i in (range(PAGES) if detailed else (0,))]
+    first=views[0]
+    lines=[first["phase"],first["time"],first["progress"]]
+    for view in views:
+        lines.extend(["",view["section"],*["%s: %s"%r for r in view["rows"]],view["note"]])
     return "\n".join(lines)

@@ -21,7 +21,7 @@ class Native:
         self.values={"rarturbo_enabled":True,"rarturbo_preindex_automatic":False,
                      "rarturbo_preindex_interval_hours":24,"rarturbo_preindex_idle_delay":15,
                      "rarturbo_preindex_publish_shared":False,"rarturbo_preindex_show_progress":False}
-    def getAddonInfo(self,k): return {"id":"vfs.rar.turbo","profile":self.folder,"version":"22.0.5.20"}[k]
+    def getAddonInfo(self,k): return {"id":"vfs.rar.turbo","profile":self.folder,"version":"22.0.5.21"}[k]
     def getSettingBool(self,k): return self.values.get(k,False)
     def getSettingInt(self,k): return self.values[k]
     def getSettingString(self,k): return ""
@@ -37,7 +37,7 @@ sys.modules["xbmcgui"]=SimpleNamespace(Dialog=lambda:SimpleNamespace(notificatio
 sys.modules["xbmcvfs"]=SimpleNamespace(translatePath=lambda p:p)
 import service
 
-def fake_discover(rpc,ready):
+def fake_discover(rpc,ready,report):
     assert ready()
     return {}
 
@@ -133,8 +133,63 @@ def test_idle_behavior():
         visibility["Library.IsScanningVideo"]=False
 
 
+def test_live_indicator():
+    events=[]
+    class BG:
+        def create(self,heading,message): events.append(("create",heading,message))
+        def update(self,percent,heading,message): events.append(("update",percent,message))
+        def close(self): events.append(("close",))
+    xbmcgui=sys.modules["xbmcgui"]
+    xbmcgui.DialogProgressBG=BG
+    orig_discover,orig_run=service.discover,service.run
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            native=Native(td); native.values["rarturbo_preindex_show_progress"]=True
+            sched=service.Scheduler(native)
+            control.write(td,control.STATE_FILE,{"phase":"idle","result":"complete","finished":1})
+            sched.state=control.read(td,control.STATE_FILE)
+            sched.state.setdefault("last_command","")
+            def discover(rpc,ready,report):
+                assert sched.dialog is not None
+                assert events[0][0]=="create" and "Reading library" in events[0][2]
+                assert ready() and sched.state["phase"]=="discovering" and sched.state["result"] is None
+                sched.last_save=0
+                sched.last_ui=-100
+                report({"entries":100,"archives":30})
+                assert control.read(td,control.STATE_FILE)["discovery"]["archives"]==30
+                assert "30" in events[-1][2]
+                # During a pause the indicator is hidden and the stage is restored correctly.
+                player.isPlaying=lambda:True
+                def resume():
+                    assert sched.state["phase"]=="paused" and sched.dialog is None
+                    player.isPlaying=lambda:False
+                sched.monitor.on_wait=resume
+                assert ready() and sched.state["phase"]=="discovering" and sched.dialog is not None
+                return {"a":True,"b":True}
+            def run(roots,probe,vfs,ready,wait,retry,exclusions,publisher,verify,progress):
+                assert sched.state["phase"]=="running"
+                assert sched.state["counts"]["total"]==2
+                assert sched.dialog is not None
+                assert "Library 0/2" in events[-1][2]
+                sched.last_save=0; sched.last_ui=-100
+                stats={"total":2,"checked":1,"attempted":1,"created":1,"updated":0}
+                progress(stats)
+                assert control.read(td,control.STATE_FILE)["counts"]["created"]==1
+                assert events[-1][1]==50 and "New 1" in events[-1][2]
+                return dict(stats,checked=2),True
+            service.discover,service.run=discover,run
+            sched.pass_once(control.command(td,"start"))
+            assert events[-1]==("close",) and sched.dialog is None
+            assert control.read(td,control.STATE_FILE)["result"]=="complete"
+    finally:
+        service.discover,service.run=orig_discover,orig_run
+        player.isPlaying=lambda:False
+        del xbmcgui.DialogProgressBG
+
+
 test_manual_off()
 test_auto_and_verify()
 test_cancel_pause_conflict()
 test_idle_behavior()
+test_live_indicator()
 print("Kodi scheduler simulation: manual while off, interval, verify, pause, cancel, provider and Audit lock passed")

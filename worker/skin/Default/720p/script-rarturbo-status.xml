@@ -1,0 +1,438 @@
+<?xml version='1.0' encoding='utf-8'?>
+<window type="dialog">
+  <defaultcontrol always="true">20</defaultcontrol>
+  <coordinates>
+    <system>1</system>
+  </coordinates>
+  <zorder>10</zorder>
+  <controls>
+    <control type="image" id="1">
+      <left>0</left>
+      <top>0</top>
+      <width>1280</width>
+      <height>720</height>
+      <texture colordiffuse="88000000">rarturbo-solid.png</texture>
+    </control>
+    <control type="image" id="2">
+      <left>112</left>
+      <top>54</top>
+      <width>1056</width>
+      <height>622</height>
+      <texture colordiffuse="FF53616D">rarturbo-solid.png</texture>
+    </control>
+    <control type="image" id="3">
+      <left>114</left>
+      <top>56</top>
+      <width>1052</width>
+      <height>618</height>
+      <texture colordiffuse="FF1B242D">rarturbo-solid.png</texture>
+    </control>
+    <control type="image" id="4">
+      <left>114</left>
+      <top>56</top>
+      <width>1052</width>
+      <height>59</height>
+      <texture colordiffuse="FF213C49">rarturbo-solid.png</texture>
+    </control>
+    <control type="label" id="10">
+      <left>146</left>
+      <top>63</top>
+      <width>986</width>
+      <height>45</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="11">
+      <left>146</left>
+      <top>122</top>
+      <width>598</width>
+      <height>33</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FF79D5E6</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="12">
+      <left>746</left>
+      <top>122</top>
+      <width>388</width>
+      <height>33</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="13">
+      <left>146</left>
+      <top>157</top>
+      <width>986</width>
+      <height>34</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="image" id="5">
+      <left>146</left>
+      <top>195</top>
+      <width>988</width>
+      <height>8</height>
+      <texture colordiffuse="FF4B5B66">rarturbo-solid.png</texture>
+    </control>
+    <control type="image" id="14">
+      <left>146</left>
+      <top>195</top>
+      <width>1</width>
+      <height>8</height>
+      <texture colordiffuse="FF46B5D0">rarturbo-solid.png</texture>
+    </control>
+    <control type="label" id="15">
+      <left>146</left>
+      <top>214</top>
+      <width>830</width>
+      <height>34</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FF79D5E6</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="17">
+      <left>980</left>
+      <top>214</top>
+      <width>154</width>
+      <height>34</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFC4D1D8</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="image" id="300">
+      <left>136</left>
+      <top>251</top>
+      <width>1008</width>
+      <height>30</height>
+      <texture colordiffuse="FF24313B">rarturbo-solid.png</texture>
+    </control>
+    <control type="label" id="100">
+      <left>146</left>
+      <top>251</top>
+      <width>735</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="200">
+      <left>880</left>
+      <top>251</top>
+      <width>254</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFE0EAF0</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="101">
+      <left>146</left>
+      <top>281</top>
+      <width>735</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="201">
+      <left>880</left>
+      <top>281</top>
+      <width>254</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFE0EAF0</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="image" id="302">
+      <left>136</left>
+      <top>311</top>
+      <width>1008</width>
+      <height>30</height>
+      <texture colordiffuse="FF24313B">rarturbo-solid.png</texture>
+    </control>
+    <control type="label" id="102">
+      <left>146</left>
+      <top>311</top>
+      <width>735</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="202">
+      <left>880</left>
+      <top>311</top>
+      <width>254</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFE0EAF0</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="103">
+      <left>146</left>
+      <top>341</top>
+      <width>735</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="203">
+      <left>880</left>
+      <top>341</top>
+      <width>254</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFE0EAF0</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="image" id="304">
+      <left>136</left>
+      <top>371</top>
+      <width>1008</width>
+      <height>30</height>
+      <texture colordiffuse="FF24313B">rarturbo-solid.png</texture>
+    </control>
+    <control type="label" id="104">
+      <left>146</left>
+      <top>371</top>
+      <width>735</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="204">
+      <left>880</left>
+      <top>371</top>
+      <width>254</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFE0EAF0</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="105">
+      <left>146</left>
+      <top>401</top>
+      <width>735</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="205">
+      <left>880</left>
+      <top>401</top>
+      <width>254</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFE0EAF0</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="image" id="306">
+      <left>136</left>
+      <top>431</top>
+      <width>1008</width>
+      <height>30</height>
+      <texture colordiffuse="FF24313B">rarturbo-solid.png</texture>
+    </control>
+    <control type="label" id="106">
+      <left>146</left>
+      <top>431</top>
+      <width>735</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="206">
+      <left>880</left>
+      <top>431</top>
+      <width>254</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFE0EAF0</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="107">
+      <left>146</left>
+      <top>461</top>
+      <width>735</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="207">
+      <left>880</left>
+      <top>461</top>
+      <width>254</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFE0EAF0</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="image" id="308">
+      <left>136</left>
+      <top>491</top>
+      <width>1008</width>
+      <height>30</height>
+      <texture colordiffuse="FF24313B">rarturbo-solid.png</texture>
+    </control>
+    <control type="label" id="108">
+      <left>146</left>
+      <top>491</top>
+      <width>735</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="208">
+      <left>880</left>
+      <top>491</top>
+      <width>254</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFE0EAF0</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="109">
+      <left>146</left>
+      <top>521</top>
+      <width>735</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="209">
+      <left>880</left>
+      <top>521</top>
+      <width>254</width>
+      <height>30</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFE0EAF0</textcolor>
+      <align>right</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="label" id="16">
+      <left>146</left>
+      <top>555</top>
+      <width>988</width>
+      <height>32</height>
+      <font>font12</font>
+      <label> </label>
+      <textcolor>FFC4D1D8</textcolor>
+      <align>left</align>
+      <aligny>center</aligny>
+    </control>
+    <control type="button" id="21">
+      <left>146</left>
+      <top>598</top>
+      <width>236</width>
+      <height>48</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <focusedcolor>FFFFFFFF</focusedcolor>
+      <align>center</align>
+      <aligny>center</aligny>
+      <onleft>20</onleft>
+      <onright>22</onright>
+      <onup>21</onup>
+      <ondown>21</ondown>
+      <texturefocus colordiffuse="FF157890">rarturbo-solid.png</texturefocus>
+      <texturenofocus colordiffuse="FF32404C">rarturbo-solid.png</texturenofocus>
+    </control>
+    <control type="button" id="22">
+      <left>400</left>
+      <top>598</top>
+      <width>236</width>
+      <height>48</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <focusedcolor>FFFFFFFF</focusedcolor>
+      <align>center</align>
+      <aligny>center</aligny>
+      <onleft>21</onleft>
+      <onright>20</onright>
+      <onup>22</onup>
+      <ondown>22</ondown>
+      <texturefocus colordiffuse="FF157890">rarturbo-solid.png</texturefocus>
+      <texturenofocus colordiffuse="FF32404C">rarturbo-solid.png</texturenofocus>
+    </control>
+    <control type="button" id="20">
+      <left>898</left>
+      <top>598</top>
+      <width>236</width>
+      <height>48</height>
+      <font>font13</font>
+      <label> </label>
+      <textcolor>FFF4F6F8</textcolor>
+      <focusedcolor>FFFFFFFF</focusedcolor>
+      <align>center</align>
+      <aligny>center</aligny>
+      <onleft>22</onleft>
+      <onright>21</onright>
+      <onup>20</onup>
+      <ondown>20</ondown>
+      <texturefocus colordiffuse="FF157890">rarturbo-solid.png</texturefocus>
+      <texturenofocus colordiffuse="FF32404C">rarturbo-solid.png</texturenofocus>
+    </control>
+  </controls>
+</window>

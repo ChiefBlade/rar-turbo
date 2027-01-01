@@ -56,13 +56,20 @@ def main():
                           "Indexering begärd. Startar när uppspelning och skanning inte pågår."))
         return
     if action not in ("status","details"): return
-    state=read(folder,STATE_FILE)
-    queued=pending(folder,state.get("last_command"))
-    auto=native.getSettingBool(PREFIX+"automatic")
-    hours=native.getSettingInt(PREFIX+"interval_hours")
-    title=(t("Detailed indexing status","Detaljerad indexeringsstatus") if action=="details" else
-           t("Indexing status","Indexeringsstatus"))
-    ui.textviewer("RAR Turbo - "+title,render(state,queued,auto,hours,time.time(),lang,action=="details"))
+    try:
+        from status_dialog import open_status
+        open_status(native,folder,lang,action=="details")
+    except Exception as error:
+        # A failed skin/control load must not prevent seeing the last result.
+        xbmc.log("RAR Turbo live status: "+type(error).__name__,xbmc.LOGWARNING)
+        state=read(folder,STATE_FILE)
+        queued=pending(folder,state.get("last_command"))
+        auto=native.getSettingBool(PREFIX+"automatic")
+        hours=native.getSettingInt(PREFIX+"interval_hours")
+        ui.notification("RAR Turbo",t("Live status unavailable; showing snapshot.","Realtidsstatus inte tillgänglig; visar ögonblicksbild."))
+        ui.textviewer(t("RAR Turbo - Status snapshot","RAR Turbo - Statusögonblicksbild"),
+                      render(state,queued,auto,hours,time.time(),lang,action=="details"))
+
 
 
 if __name__=="__main__":

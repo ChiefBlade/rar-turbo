@@ -1,7 +1,7 @@
-# RAR Turbo 22.0.5.20 – indexing and usability
+# RAR Turbo 22.0.5.21 – live indexing status
 Native engine and RTI1/RTI2/RTI3 codecs are unchanged from Windows .18.
 The Windows release can be reproduced from the pinned, SHA-256 verified .18 Hybrid
-with scripts/repack-windows20.py. CI can also assemble from the exact pinned
+with scripts/repack-windows21.py. CI can also assemble from the exact pinned
 native/assembly inputs using scripts/package-legacy-size-hybrid.py.
 
 ## Preindex
@@ -33,10 +33,12 @@ native/assembly inputs using scripts/package-legacy-size-hybrid.py.
   separate legacy service off. Local Kodi activity only; other devices playing
   over SMB are not detected. Client automatic settings are off by default.
 
-Audit 0.5.1 supports the same lock, classifications and native engine namespace.
+Audit 0.5.2 supports the same lock, classifications and native engine namespace.
 No full library media rescan or existing index deletion is required.
 
 ## User interface
-- English and Swedish labels and setting help, scrollable status summary and separate detailed statistics.
+- English and Swedish labels and setting help, live status summary and three detailed pages, both update approximately once per second while open.
 - In-addon Help & About with bilingual user guide, changelog, original author spiff, ChiefBlade and AI assistance from OpenAI ChatGPT.
-- No native engine changes; existing .18/.19 indexes, settings and classification journal remain compatible.
+- No native engine changes; existing .18/.19/.20 indexes, settings and classification journal remain compatible.
+
+The background indicator starts with library discovery, shows real counts once the archive total is known, and is hidden during local playback/library scans; it reopens on resume. The settings status actions keep the settings window open. The read-only dialog is paginated to avoid scroll-reset on refresh, supports close/back and mouse/remote navigation, and falls back to a snapshot only if a skin cannot load the live dialog. No additional media/network scans for UI updates. A blocking VFS call may delay counter updates; elapsed time remains live.

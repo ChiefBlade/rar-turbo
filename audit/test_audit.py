@@ -231,7 +231,7 @@ class Tests(unittest.TestCase):
                   "rarturbo_preindex_publish_shared":True,
                   "rarturbo_preindex_publish_media":self.media,
                   "rarturbo_preindex_publish_folder":str(self.shared)}
-        addon=types.SimpleNamespace(getAddonInfo=lambda k:{"profile":str(native_profile),"version":"22.0.5.20"}[k],
+        addon=types.SimpleNamespace(getAddonInfo=lambda k:{"profile":str(native_profile),"version":"22.0.5.21"}[k],
                                     getSettingBool=lambda k:settings.get(k,False),
                                     getSettingString=lambda k:settings.get(k,""))
         def rpc(q):
@@ -261,8 +261,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(files),1,messages)
         report=json.loads(files[0].read_text())
         self.assertEqual(report["schema"],3)
-        self.assertEqual(report["audit_version"],"0.5.1")
-        self.assertEqual(report["native_version"],"22.0.5.20")
+        self.assertEqual(report["audit_version"],"0.5.2")
+        self.assertEqual(report["native_version"],"22.0.5.21")
         self.assertEqual(report["before_counts"]["local_valid"],0)
         self.assertEqual(report["counts"]["local_valid"],1)
         self.assertEqual(report["counts"]["shared_valid"],1)
